@@ -44,25 +44,25 @@ export default function Topbar({
           <button
             onClick={onOpenMobileMenu}
             aria-label="Open navigation menu"
-            className="md:hidden p-2 rounded-[6px] bg-[#F7F6F2] dark:bg-[#111318] border border-[#E5E3DC] dark:border-[#262A34] text-zinc-700 dark:text-zinc-200 hover:border-[#0F766E] dark:hover:border-[#14B8A6] transition cursor-pointer shrink-0"
+            className="md:hidden p-2 rounded-[6px] bg-[#F8FAFC] dark:bg-[#111318] border border-[#E2E8F0] dark:border-[#262A34] text-slate-700 dark:text-slate-200 hover:border-[#2563EB] dark:hover:border-[#3B82F6] transition cursor-pointer shrink-0"
           >
             <Menu className="w-4 h-4" />
           </button>
 
           <div className="relative w-full max-w-xs hidden sm:block">
-            <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search SKU or product..."
-              className="w-full pl-9 pr-12 py-2 text-sm bg-[#F7F6F2] dark:bg-[#111318] text-zinc-900 dark:text-white border border-[#E5E3DC] dark:border-[#262A34] rounded-[6px] focus:outline-none focus:border-[#0F766E] dark:focus:border-[#14B8A6]"
+              className="w-full pl-9 pr-12 py-2 text-sm bg-[#F8FAFC] dark:bg-[#111318] text-[#1E293B] dark:text-white border border-[#E2E8F0] dark:border-[#262A34] rounded-[6px] focus:outline-none focus:border-[#2563EB] dark:focus:border-[#3B82F6]"
             />
             <button
               type="button"
               onClick={onOpenPalette}
               title="Open Command Palette (Ctrl+K)"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-white bg-white dark:bg-[#181B22] border border-[#E5E3DC] dark:border-[#262A34] px-1.5 py-0.5 rounded cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono font-medium text-slate-500 hover:text-[#1E293B] dark:hover:text-white bg-white dark:bg-[#181B22] border border-[#E2E8F0] dark:border-[#262A34] px-1.5 py-0.5 rounded cursor-pointer"
             >
               ⌘K
             </button>
@@ -75,7 +75,7 @@ export default function Topbar({
             type="button"
             onClick={() => setOnboardingOpen(true)}
             title={saasState?.onboarding?.completed ? "Edit workspace setup & personalization" : "Complete workspace setup"}
-            className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] bg-[#0F766E]/10 dark:bg-[#14B8A6]/15 text-[#0F766E] dark:text-[#14B8A6] border border-[#0F766E]/25 dark:border-[#14B8A6]/30 text-xs font-semibold hover:bg-[#0F766E]/15 transition cursor-pointer"
+            className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] bg-[#2563EB]/10 dark:bg-[#3B82F6]/15 text-[#2563EB] dark:text-[#60A5FA] border border-[#2563EB]/25 dark:border-[#3B82F6]/30 text-xs font-semibold hover:bg-[#2563EB]/15 transition cursor-pointer"
           >
             <SlidersHorizontal className="w-3 h-3" />
             <span className="max-w-[120px] truncate">
@@ -95,8 +95,8 @@ export default function Topbar({
           </button>
 
           {activeJob && (
-            <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-[6px] bg-[#F7F6F2] dark:bg-[#111318] border border-[#E5E3DC] dark:border-[#262A34] text-xs font-medium text-zinc-900 dark:text-zinc-100">
-              <Building2 className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#14B8A6]" />
+            <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-[6px] bg-[#F8FAFC] dark:bg-[#111318] border border-[#E2E8F0] dark:border-[#262A34] text-xs font-medium text-[#1E293B] dark:text-slate-100">
+              <Building2 className="w-3.5 h-3.5 text-[#0891B2] dark:text-[#22D3EE]" />
               <span className="max-w-[160px] truncate">{activeJob.company_name}</span>
             </div>
           )}
@@ -104,7 +104,7 @@ export default function Topbar({
           <button
             onClick={() => setMobileSearchOpen((v) => !v)}
             aria-label="Toggle search"
-            className="sm:hidden p-2 rounded-[6px] bg-[#F7F6F2] dark:bg-[#111318] border border-[#E5E3DC] dark:border-[#262A34] text-zinc-700 dark:text-zinc-200 hover:border-[#0F766E] transition cursor-pointer"
+            className="sm:hidden p-2 rounded-[6px] bg-[#F8FAFC] dark:bg-[#111318] border border-[#E2E8F0] dark:border-[#262A34] text-slate-700 dark:text-slate-200 hover:border-[#2563EB] transition cursor-pointer"
           >
             {mobileSearchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
           </button>
@@ -114,7 +114,7 @@ export default function Topbar({
             onClick={onOpenShortcuts}
             aria-label="Keyboard shortcuts"
             title="Keyboard Shortcuts (Shift + ?)"
-            className="hidden md:flex p-2 rounded-[6px] bg-[#F7F6F2] dark:bg-[#111318] border border-[#E5E3DC] dark:border-[#262A34] text-zinc-700 dark:text-zinc-200 hover:border-[#0F766E] dark:hover:border-[#14B8A6] transition cursor-pointer"
+            className="hidden md:flex p-2 rounded-[6px] bg-[#F8FAFC] dark:bg-[#111318] border border-[#E2E8F0] dark:border-[#262A34] text-slate-700 dark:text-slate-200 hover:border-[#2563EB] dark:hover:border-[#3B82F6] transition cursor-pointer"
           >
             <Keyboard className="w-4 h-4" />
           </button>
@@ -123,7 +123,7 @@ export default function Topbar({
             onClick={() => setDarkMode(!darkMode)}
             aria-label="Toggle dark mode"
             title={darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
-            className="p-2 rounded-[6px] bg-[#F7F6F2] dark:bg-[#111318] border border-[#E5E3DC] dark:border-[#262A34] text-zinc-700 dark:text-zinc-200 hover:border-[#0F766E] dark:hover:border-[#14B8A6] transition cursor-pointer"
+            className="p-2 rounded-[6px] bg-[#F8FAFC] dark:bg-[#111318] border border-[#E2E8F0] dark:border-[#262A34] text-slate-700 dark:text-slate-200 hover:border-[#2563EB] dark:hover:border-[#3B82F6] transition cursor-pointer"
           >
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
@@ -131,11 +131,11 @@ export default function Topbar({
           <button
             onClick={() => onNavigate?.("low-stocks")}
             title="View Low Stock Alerts"
-            className="relative p-2 rounded-[6px] bg-[#F7F6F2] dark:bg-[#111318] border border-[#E5E3DC] dark:border-[#262A34] text-zinc-700 dark:text-zinc-200 hover:border-[#0F766E] dark:hover:border-[#14B8A6] transition cursor-pointer"
+            className="relative p-2 rounded-[6px] bg-[#F8FAFC] dark:bg-[#111318] border border-[#E2E8F0] dark:border-[#262A34] text-slate-700 dark:text-slate-200 hover:border-[#2563EB] dark:hover:border-[#3B82F6] transition cursor-pointer"
           >
             <Bell className="w-4 h-4" />
             {criticalCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                 {criticalCount}
               </span>
             )}
@@ -145,7 +145,7 @@ export default function Topbar({
             <button
               onClick={() => setMenuOpen((v) => !v)}
               aria-label="Account menu"
-              className="p-2 rounded-[6px] bg-zinc-900 dark:bg-zinc-800 border border-transparent dark:border-[#262A34] text-white hover:bg-[#0F766E] dark:hover:bg-[#14B8A6] dark:hover:text-zinc-950 transition cursor-pointer"
+              className="p-2 rounded-[6px] bg-[#1E293B] dark:bg-slate-800 border border-transparent dark:border-[#262A34] text-white hover:bg-[#2563EB] dark:hover:bg-[#3B82F6] transition cursor-pointer"
             >
               <User className="w-4 h-4" />
             </button>

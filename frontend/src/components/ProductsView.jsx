@@ -10,7 +10,7 @@ import {
   classifyInventoryStatus,
 } from "../utils/forecastMetrics";
 
-const CARD = "bg-white dark:bg-[#181B22] rounded-[8px] border border-[#E5E3DC] dark:border-[#262A34]";
+const CARD = "bg-white dark:bg-[#181B22] rounded-[8px] border border-[#E2E8F0] dark:border-[#262A34]";
 
 export default function ProductsView({ job, erpData, searchQuery, darkMode, onNavigate }) {
   const [selectedSku, setSelectedSku] = useState(null);
@@ -28,6 +28,7 @@ export default function ProductsView({ job, erpData, searchQuery, darkMode, onNa
         ...s,
         hist_avg: histAvg,
         trend_pct: trendPct,
+        inv_key: inv.key,
         inv_status: inv.label,
         inv_cls: inv.cls,
       };
@@ -40,15 +41,15 @@ export default function ProductsView({ job, erpData, searchQuery, darkMode, onNa
   if (rows.length === 0) {
     return (
       <div className={`${CARD} p-10 text-center space-y-3`}>
-        <Package className="w-8 h-8 text-[#0F766E] dark:text-[#14B8A6] mx-auto" />
-        <h2 className="text-base font-bold text-zinc-950 dark:text-white">No Products Discovered Yet</h2>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
+        <Package className="w-8 h-8 text-[#2563EB] dark:text-[#60A5FA] mx-auto" />
+        <h2 className="text-base font-bold text-[#1E293B] dark:text-white">No Products Discovered Yet</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
           Upload a sales CSV in Data Management to discover products, demand trends, and inventory statuses.
         </p>
         <button
           type="button"
           onClick={() => onNavigate?.("upload")}
-          className="px-4 py-2 rounded-[8px] bg-[#0F766E] dark:bg-[#14B8A6] text-white dark:text-zinc-950 text-xs font-semibold cursor-pointer"
+          className="px-4 py-2 rounded-[8px] bg-[#2563EB] dark:bg-[#3B82F6] text-white text-xs font-semibold cursor-pointer"
         >
           Go to Data Management
         </button>
@@ -105,9 +106,23 @@ export default function ProductsView({ job, erpData, searchQuery, darkMode, onNa
             align: "right",
             render: (s) =>
               realStock || !job ? (
-                <span className="font-semibold tabular-nums">{s.current_stock}</span>
+                <span
+                  className={`font-semibold tabular-nums ${
+                    s.inv_key === "out_of_stock" || s.inv_key === "critical"
+                      ? "text-red-600 dark:text-red-400"
+                      : s.inv_key === "low"
+                      ? "text-amber-600 dark:text-amber-400"
+                      : s.inv_key === "healthy"
+                      ? "text-green-600 dark:text-green-400"
+                      : s.inv_key === "excess"
+                      ? "text-cyan-600 dark:text-cyan-400"
+                      : ""
+                  }`}
+                >
+                  {s.current_stock}
+                </span>
               ) : (
-                <span className="text-zinc-400 text-[11px]">Unavailable</span>
+                <span className="text-slate-400 text-[11px]">Unavailable</span>
               ),
           },
           {
@@ -115,14 +130,14 @@ export default function ProductsView({ job, erpData, searchQuery, darkMode, onNa
             label: "Avg Daily Sales",
             sortable: true,
             align: "right",
-            render: (s) => <span className="tabular-nums">{s.hist_avg} /d</span>,
+            render: (s) => <span className="tabular-nums text-slate-600 dark:text-slate-300">{s.hist_avg} /d</span>,
           },
           {
             key: "total_28d_demand",
             label: "Forecasted (28D)",
             sortable: true,
             align: "right",
-            render: (s) => <span className="font-semibold tabular-nums text-[#0F766E] dark:text-[#14B8A6]">{s.total_28d_demand} u</span>,
+            render: (s) => <span className="font-semibold tabular-nums text-[#8B5CF6] dark:text-[#A78BFA]">{s.total_28d_demand} u</span>,
           },
           {
             key: "price",
@@ -133,7 +148,7 @@ export default function ProductsView({ job, erpData, searchQuery, darkMode, onNa
               realPrice || !job ? (
                 <span className="tabular-nums">${Number(s.price || 0).toFixed(2)}</span>
               ) : (
-                <span className="text-zinc-400 text-[11px]">Unavailable</span>
+                <span className="text-slate-400 text-[11px]">Unavailable</span>
               ),
           },
           {
@@ -145,10 +160,10 @@ export default function ProductsView({ job, erpData, searchQuery, darkMode, onNa
               <span
                 className={`inline-flex items-center gap-0.5 text-xs font-semibold tabular-nums ${
                   s.trend_pct > 3
-                    ? "text-emerald-600 dark:text-emerald-400"
+                    ? "text-green-600 dark:text-green-400"
                     : s.trend_pct < -3
                     ? "text-red-600 dark:text-red-400"
-                    : "text-zinc-500"
+                    : "text-slate-500"
                 }`}
               >
                 {s.trend_pct >= 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}

@@ -20,7 +20,7 @@ import {
   getSkuHistAvg,
 } from "../utils/forecastMetrics";
 
-const CARD = "bg-white dark:bg-[#181B22] rounded-[8px] border border-[#E5E3DC] dark:border-[#262A34]";
+const CARD = "bg-white dark:bg-[#181B22] rounded-[8px] border border-[#E2E8F0] dark:border-[#262A34]";
 
 export default function InventoryView({ job, searchQuery, darkMode, onNavigate }) {
   const [selectedSku, setSelectedSku] = useState(null);
@@ -93,15 +93,15 @@ export default function InventoryView({ job, searchQuery, darkMode, onNavigate }
   if (!job) {
     return (
       <div className={`${CARD} p-10 text-center space-y-3`}>
-        <Boxes className="w-8 h-8 text-[#0F766E] dark:text-[#14B8A6] mx-auto" />
-        <h2 className="text-base font-bold text-zinc-950 dark:text-white">No Inventory Position Available</h2>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
+        <Boxes className="w-8 h-8 text-[#0891B2] dark:text-[#22D3EE] mx-auto" />
+        <h2 className="text-base font-bold text-[#1E293B] dark:text-white">No Inventory Position Available</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
           Upload your sales &amp; stock CSV in Data Management to view inventory levels, safety stock, and stockout risks.
         </p>
         <button
           type="button"
           onClick={() => onNavigate?.("upload")}
-          className="px-4 py-2 rounded-[8px] bg-[#0F766E] dark:bg-[#14B8A6] text-white dark:text-zinc-950 text-xs font-semibold cursor-pointer"
+          className="px-4 py-2 rounded-[8px] bg-[#2563EB] dark:bg-[#3B82F6] text-white text-xs font-semibold cursor-pointer"
         >
           Go to Data Management
         </button>
@@ -134,48 +134,48 @@ export default function InventoryView({ job, searchQuery, darkMode, onNavigate }
       {/* 6 Inventory KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         <div className={`${CARD} p-4`}>
-          <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">Total Products</div>
-          <div className="text-xl font-bold tabular-nums text-zinc-950 dark:text-white mt-1">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Total Products</div>
+          <div className="text-xl font-bold tabular-nums text-[#1E293B] dark:text-white mt-1">
             <AnimatedNumber value={kpis.totalProducts} />
           </div>
         </div>
 
         <div className={`${CARD} p-4`}>
-          <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">Total Units in Stock</div>
-          <div className="text-xl font-bold tabular-nums text-zinc-950 dark:text-white mt-1">
-            {realStock ? <AnimatedNumber value={kpis.totalUnits} /> : <span className="text-sm text-zinc-400">Unavailable</span>}
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Total Units in Stock</div>
+          <div className="text-xl font-bold tabular-nums text-[#0891B2] dark:text-[#22D3EE] mt-1">
+            {realStock ? <AnimatedNumber value={kpis.totalUnits} /> : <span className="text-sm text-slate-400">Unavailable</span>}
           </div>
         </div>
 
         <div className={`${CARD} p-4`}>
-          <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">Total Inventory Value</div>
-          <div className="text-xl font-bold tabular-nums text-[#0F766E] dark:text-[#14B8A6] mt-1">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Total Inventory Value</div>
+          <div className="text-xl font-bold tabular-nums text-[#0D9488] dark:text-[#2DD4BF] mt-1">
             {realStock && realPrice ? (
               <AnimatedNumber value={kpis.totalValue} prefix="$" />
             ) : (
-              <span className="text-sm text-zinc-400">Unavailable</span>
+              <span className="text-sm text-slate-400">Unavailable</span>
             )}
           </div>
         </div>
 
         <div className={`${CARD} p-4`}>
-          <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">Low &amp; Critical Stock</div>
-          <div className="text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
-            {realStock ? <AnimatedNumber value={kpis.lowStockCount} /> : <span className="text-sm text-zinc-400">Unavailable</span>}
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Low &amp; Critical Stock</div>
+          <div className="text-xl font-bold tabular-nums text-[#D97706] dark:text-[#F59E0B] mt-1">
+            {realStock ? <AnimatedNumber value={kpis.lowStockCount} /> : <span className="text-sm text-slate-400">Unavailable</span>}
           </div>
         </div>
 
         <div className={`${CARD} p-4`}>
-          <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">Out-of-Stock Products</div>
-          <div className="text-xl font-bold tabular-nums text-red-600 dark:text-red-400 mt-1">
-            {realStock ? <AnimatedNumber value={kpis.outOfStockCount} /> : <span className="text-sm text-zinc-400">Unavailable</span>}
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Out-of-Stock Products</div>
+          <div className="text-xl font-bold tabular-nums text-[#991B1B] dark:text-red-400 mt-1">
+            {realStock ? <AnimatedNumber value={kpis.outOfStockCount} /> : <span className="text-sm text-slate-400">Unavailable</span>}
           </div>
         </div>
 
         <div className={`${CARD} p-4`}>
-          <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">Excess Inventory</div>
-          <div className="text-xl font-bold tabular-nums text-blue-600 dark:text-blue-400 mt-1">
-            {realStock ? <AnimatedNumber value={kpis.excessCount} /> : <span className="text-sm text-zinc-400">Unavailable</span>}
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Excess Inventory</div>
+          <div className="text-xl font-bold tabular-nums text-[#0891B2] dark:text-[#22D3EE] mt-1">
+            {realStock ? <AnimatedNumber value={kpis.excessCount} /> : <span className="text-sm text-slate-400">Unavailable</span>}
           </div>
         </div>
       </div>
@@ -212,9 +212,23 @@ export default function InventoryView({ job, searchQuery, darkMode, onNavigate }
             align: "right",
             render: (s) =>
               realStock ? (
-                <span className="font-bold tabular-nums">{s.current_stock} u</span>
+                <span
+                  className={`font-bold tabular-nums ${
+                    s.status_key === "out_of_stock" || s.status_key === "critical"
+                      ? "text-red-600 dark:text-red-400"
+                      : s.status_key === "low"
+                      ? "text-amber-600 dark:text-amber-400"
+                      : s.status_key === "healthy"
+                      ? "text-green-600 dark:text-green-400"
+                      : s.status_key === "excess"
+                      ? "text-cyan-600 dark:text-cyan-400"
+                      : ""
+                  }`}
+                >
+                  {s.current_stock} u
+                </span>
               ) : (
-                <span className="text-zinc-400 text-[11px]">Unavailable</span>
+                <span className="text-slate-400 text-[11px]">Unavailable</span>
               ),
           },
           {
@@ -269,22 +283,22 @@ export default function InventoryView({ job, searchQuery, darkMode, onNavigate }
 
         {/* Excessive Inventory */}
         <div className={`${CARD} p-5`}>
-          <div className="flex items-center gap-2 text-sm font-bold text-zinc-950 dark:text-white mb-3">
-            <Archive className="w-4 h-4 text-blue-500" /> Products with Excessive Inventory
+          <div className="flex items-center gap-2 text-sm font-bold text-[#1E293B] dark:text-white mb-3">
+            <Archive className="w-4 h-4 text-[#0891B2] dark:text-[#22D3EE]" /> Products with Excessive Inventory
           </div>
           {!realStock ? (
-            <p className="text-xs text-zinc-500">Requires actual current stock data.</p>
+            <p className="text-xs text-slate-500">Requires actual current stock data.</p>
           ) : insights.excessiveList.length === 0 ? (
-            <p className="text-xs text-zinc-500">No products have excessive inventory (&ge;60 days cover).</p>
+            <p className="text-xs text-slate-500">No products have excessive inventory (&ge;60 days cover).</p>
           ) : (
-            <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
               {insights.excessiveList.map((s) => (
                 <div key={s.sku} className="py-2 flex items-center justify-between gap-2 cursor-pointer hover:opacity-80" onClick={() => setSelectedSku(s)}>
                   <div className="min-w-0">
                     <div className="font-semibold truncate">{s.product_name}</div>
-                    <div className="text-zinc-500">{s.current_stock} on hand • {s.hist_avg} u/day</div>
+                    <div className="text-slate-500">{s.current_stock} on hand • {s.hist_avg} u/day</div>
                   </div>
-                  <span className="font-bold text-blue-600 dark:text-blue-400 shrink-0 tabular-nums">{s.days_left}d cover</span>
+                  <span className="font-bold text-[#0891B2] dark:text-[#22D3EE] shrink-0 tabular-nums">{s.days_left}d cover</span>
                 </div>
               ))}
             </div>

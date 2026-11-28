@@ -366,3 +366,139 @@ class AuthFlowTests(TestCase):
         datasets_after = bearer_client.get("/api/ingestion/datasets/")
         self.assertEqual(datasets_after.status_code, 200)
         self.assertEqual(len(datasets_after.json()), 1)
+
+
+class DepletionAndReplenishmentTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username="replenish",
+            email="replenish@example.com",
+            password="Password123",
+            is_active=True,
+        )
+        WorkspaceProfile.objects.create(
+            key=f"user:{self.user.id}",
+            user=self.user,
+            referral_code="TEST-REP-001",
+            onboarding_completed=True,
+        )
+        self.client.force_authenticate(user=self.user)
+
+    def test_transformation_never_invents_missing_stock_or_sums_repeated_stock(self):
+        raw_df = pd.DataFrame({
+            "date": ["2026-01-01", "2026-01-02"],
+            "sku": ["SKU-1", "SKU-1"],
+            "qty": [5, 7],
+        })
+        std_df, meta = DataTransformationService().transform(
+            raw_df, {"date": "date", "product_id": "sku", "quantity": "qty"}
+        )
+        self.assertFalse(meta["has_real_stock"])
+        self.assertTrue(std_df["current_stock"].isna().all())
+
+        # Repeated stock across rows uses latest observation, never sums
+        raw_with_stock = pd.DataFrame({
+            "date": ["2026-01-01", "2026-01-02"],
+            "sku": ["SKU-1", "SKU-1"],
+            "qty": [5, 7],
+            "current_stock": [50, 43],
+            "safety_stock": [10, 10],
+        })
+        std2, meta2 = DataTransformationService().transform(
+            raw_with_stock,
+            {
+                "date": "date",
+                "product_id": "sku",
+                "quantity": "qty",
+                "current_stock": "current_stock",
+                "safety_stock": "safety_stock",
+            },
+        )
+        self.assertTrue(meta2["has_real_stock"])
+        self.assertTrue(meta2["has_safety_stock"])
+        self.assertEqual(float(std2["current_stock"].iloc[-1]), 43.0)
+
+    def test_depletion_and_reorder_formula_without_invented_safety_stock(self):
+        from ml_engine.digital_twin import simulate_sku_digital_twin
+
+        # Matches Section 6 example: Current Stock = 100, 28-Day Demand = 336, Safety Stock = 24 -> Order = 260
+        res_with_safety = simulate_sku_digital_twin(
+            {
+                "forecast_sales": [12.0] * 28,
+                "forecast_dates": [(date(2026, 2, 1) + timedelta(days=i)).isoformat() for i in range(28)],
+                "current_stock": 100.0,
+                "avg_daily_velocity": 12.0,
+                "price": 10.0,
+                "safety_stock": 24.0,
+            },
+            horizon_days=28,
+        )
+        self.assertEqual(res_with_safety["suggested_order_qty"], 260)
+        self.assertEqual(res_with_safety["safety_stock"], 24)
+        self.assertEqual(res_with_safety["days_left"], 9)
+
+        # Without safety stock: must NOT invent safety stock (safety_stock=0, order=236)
+        res_no_safety = simulate_sku_digital_twin(
+            {
+                "forecast_sales": [12.0] * 28,
+                "forecast_dates": [(date(2026, 2, 1) + timedelta(days=i)).isoformat() for i in range(28)],
+                "current_stock": 100.0,
+                "avg_daily_velocity": 12.0,
+                "price": 10.0,
+                "safety_stock": None,
+            },
+            horizon_days=28,
+        )
+        self.assertEqual(res_no_safety["safety_stock"], 0)
+        self.assertFalse(res_no_safety["has_threshold"])
+        self.assertEqual(res_no_safety["suggested_order_qty"], 236)
+
+        # Missing stock: must NOT invent stock or orders
+        res_missing = simulate_sku_digital_twin(
+            {
+                "forecast_sales": [12.0] * 28,
+                "forecast_dates": [(date(2026, 2, 1) + timedelta(days=i)).isoformat() for i in range(28)],
+                "current_stock": None,
+                "avg_daily_velocity": 12.0,
+                "price": 10.0,
+            },
+            horizon_days=28,
+        )
+        self.assertFalse(res_missing["has_real_stock"])
+        self.assertEqual(res_missing["suggested_order_qty"], 0)
+
+    def test_manual_stock_entry_endpoint_updates_job(self):
+        from forecasting.models import AnalysisJob, SKUForecast
+
+        job = AnalysisJob.objects.create(
+            user=self.user,
+            company_name="TestCo",
+            filename="no_stock.csv",
+            status="completed",
+            dataset_meta={"has_real_stock": False},
+            summary_kpis={"has_real_stock": False},
+        )
+        SKUForecast.objects.create(
+            job=job,
+            sku="SKU-1",
+            product_name="Widget",
+            current_stock=0.0,
+            avg_daily_velocity=10.0,
+            total_28d_demand=280.0,
+            forecast_payload={
+                "forecast_sales": [10.0] * 28,
+                "forecast_dates": [(date(2026, 2, 1) + timedelta(days=i)).isoformat() for i in range(28)],
+                "has_real_stock": False,
+            },
+        )
+        res = self.client.patch(
+            f"/api/jobs/{job.id}/stock/",
+            {"stock_updates": {"SKU-1": 50}, "safety_stock_updates": {"SKU-1": 20}, "horizon_days": 28},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["summary_kpis"]["has_real_stock"])
+        self.assertEqual(data["skus"][0]["current_stock"], 50.0)
+        self.assertEqual(data["skus"][0]["suggested_order_qty"], 250)  # 280 + 20 - 50

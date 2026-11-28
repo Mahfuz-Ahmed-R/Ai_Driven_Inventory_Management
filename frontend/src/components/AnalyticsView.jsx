@@ -13,8 +13,10 @@ import {
   CartesianGrid,
   Tooltip,
   Legend,
+  ReferenceLine,
 } from "recharts";
 import { RECHARTS_TOOLTIP_PROPS } from "../utils/chartTheme";
+import { getChartColors } from "../utils/semanticColors";
 import DateRangePicker, { normalizeDateString } from "./ui/DateRangePicker";
 import {
   hasRealStockData,
@@ -23,10 +25,10 @@ import {
   getSkuTrendPct,
 } from "../utils/forecastMetrics";
 
-const CARD = "bg-white dark:bg-[#181B22] rounded-[8px] border border-[#E5E3DC] dark:border-[#262A34]";
-const COMPARE_COLORS = ["#0F766E", "#D97706", "#3B82F6"];
+const CARD = "bg-white dark:bg-[#181B22] rounded-[8px] border border-[#E2E8F0] dark:border-[#262A34]";
 
 export default function AnalyticsView({ job, darkMode, onNavigate }) {
+  const colors = useMemo(() => getChartColors(darkMode), [darkMode]);
   const [granularity, setGranularity] = useState("daily"); // "daily" | "weekly" | "monthly"
   const [dateRange, setDateRange] = useState({ from: "", to: "" });
   const [compareMode, setCompareMode] = useState("products"); // "products" | "categories"
@@ -36,7 +38,7 @@ export default function AnalyticsView({ job, darkMode, onNavigate }) {
   const realStock = hasRealStockData(job);
   const realPrice = hasRealPriceData(job);
   const skus = job?.skus || [];
-  const gridStroke = darkMode ? "#262A34" : "#E5E3DC";
+  const gridStroke = colors.grid;
 
   // Default comparison selections
   const activeSkus = useMemo(() => {
@@ -204,15 +206,15 @@ export default function AnalyticsView({ job, darkMode, onNavigate }) {
   if (!job) {
     return (
       <div className={`${CARD} p-10 text-center space-y-3`}>
-        <BarChart3 className="w-8 h-8 text-[#0F766E] dark:text-[#14B8A6] mx-auto" />
-        <h2 className="text-base font-bold text-zinc-950 dark:text-white">No Analytics Data Available</h2>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
+        <BarChart3 className="w-8 h-8 text-[#2563EB] dark:text-[#60A5FA] mx-auto" />
+        <h2 className="text-base font-bold text-[#1E293B] dark:text-white">No Analytics Data Available</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
           Upload a sales CSV in Data Management to explore sales, demand seasonality, inventory turnover, and comparison analytics.
         </p>
         <button
           type="button"
           onClick={() => onNavigate?.("upload")}
-          className="px-4 py-2 rounded-[8px] bg-[#0F766E] dark:bg-[#14B8A6] text-white dark:text-zinc-950 text-xs font-semibold cursor-pointer"
+          className="px-4 py-2 rounded-[8px] bg-[#2563EB] dark:bg-[#3B82F6] text-white text-xs font-semibold cursor-pointer"
         >
           Go to Data Management
         </button>
@@ -240,8 +242,8 @@ export default function AnalyticsView({ job, darkMode, onNavigate }) {
                 onClick={() => setGranularity(g)}
                 className={`px-2.5 py-1 rounded-[4px] text-xs font-semibold capitalize transition cursor-pointer ${
                   granularity === g
-                    ? "bg-[#0F766E] dark:bg-[#14B8A6] text-white dark:text-zinc-950"
-                    : "text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
+                    ? "bg-[#2563EB] dark:bg-[#3B82F6] text-white"
+                    : "text-slate-500 hover:text-[#1E293B] dark:hover:text-white"
                 }`}
               >
                 {g}
@@ -262,40 +264,41 @@ export default function AnalyticsView({ job, darkMode, onNavigate }) {
               <h2 className="text-sm font-bold text-zinc-950 dark:text-white capitalize">{granularity} Sales Trend (Units)</h2>
               <p className="text-xs text-zinc-500">Observed sales vs. forecasted demand</p>
             </div>
-            <Calendar className="w-4 h-4 text-[#0F766E] dark:text-[#14B8A6]" />
+            <Calendar className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
           </div>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={aggregatedSeries}>
                 <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#71717A" }} minTickGap={20} />
-                <YAxis tick={{ fontSize: 11, fill: "#71717A" }} />
+                <XAxis dataKey="label" tick={{ fontSize: 10, fill: colors.axisTick }} minTickGap={20} />
+                <YAxis tick={{ fontSize: 11, fill: colors.axisTick }} />
                 <Tooltip {...RECHARTS_TOOLTIP_PROPS} />
                 <Legend wrapperStyle={{ fontSize: "11px" }} />
-                <Area type="monotone" dataKey="actual" name="Actual Units" stroke="#64748B" fill={darkMode ? "#334155" : "#CBD5E1"} fillOpacity={0.35} />
-                <Area type="monotone" dataKey="forecast" name="Forecasted Units" stroke="#0F766E" fill="#0F766E" fillOpacity={0.2} strokeDasharray="5 4" />
+                <ReferenceLine y={0} stroke={colors.zeroRef} strokeDasharray="2 2" />
+                <Area type="monotone" dataKey="actual" name="Actual Units" stroke={colors.actualSales} fill={colors.actualSalesFill} fillOpacity={0.14} strokeWidth={2} />
+                <Area type="monotone" dataKey="forecast" name="Forecasted Units" stroke={colors.forecast} fill={colors.forecast} fillOpacity={0.16} strokeWidth={2.25} strokeDasharray="5 4" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </div>
 
         <div className={`lg:col-span-5 ${CARD} p-5`}>
-          <h2 className="text-sm font-bold text-zinc-950 dark:text-white mb-1 capitalize">{granularity} Revenue Trend</h2>
-          <p className="text-xs text-zinc-500 mb-3">Historical &amp; projected revenue ($)</p>
+          <h2 className="text-sm font-bold text-[#1E293B] dark:text-white mb-1 capitalize">{granularity} Revenue Trend</h2>
+          <p className="text-xs text-slate-500 mb-3">Historical &amp; projected revenue ($)</p>
           {realPrice ? (
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={aggregatedSeries}>
                   <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#71717A" }} minTickGap={20} />
-                  <YAxis tick={{ fontSize: 11, fill: "#71717A" }} />
+                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: colors.axisTick }} minTickGap={20} />
+                  <YAxis tick={{ fontSize: 11, fill: colors.axisTick }} />
                   <Tooltip {...RECHARTS_TOOLTIP_PROPS} />
-                  <Bar dataKey="revenue" name="Revenue ($)" fill="#D97706" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="revenue" name="Revenue ($)" fill={colors.revenue} radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="h-64 flex items-center justify-center text-xs text-zinc-500">
+            <div className="h-64 flex items-center justify-center text-xs text-slate-500">
               Revenue analytics unavailable (no unit selling prices in dataset).
             </div>
           )}
@@ -305,38 +308,38 @@ export default function AnalyticsView({ job, darkMode, onNavigate }) {
       {/* Section 2: Demand Analytics (Weekday vs Weekend & Seasonal Monthly Pattern) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className={`lg:col-span-6 ${CARD} p-5`}>
-          <h2 className="text-sm font-bold text-zinc-950 dark:text-white mb-1">Weekday vs. Weekend Demand Behavior</h2>
-          <p className="text-xs text-zinc-500 mb-3">Average daily units sold by day of week</p>
+          <h2 className="text-sm font-bold text-[#1E293B] dark:text-white mb-1">Weekday vs. Weekend Demand Behavior</h2>
+          <p className="text-xs text-slate-500 mb-3">Average daily units sold by day of week</p>
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weekdayPattern}>
                 <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#71717A" }} />
-                <YAxis tick={{ fontSize: 11, fill: "#71717A" }} />
+                <XAxis dataKey="day" tick={{ fontSize: 11, fill: colors.axisTick }} />
+                <YAxis tick={{ fontSize: 11, fill: colors.axisTick }} />
                 <Tooltip {...RECHARTS_TOOLTIP_PROPS} />
-                <Bar dataKey="avgUnits" name="Avg Units/Day" fill="#0F766E" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="avgUnits" name="Avg Units/Day" fill={colors.actualSales} radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
         <div className={`lg:col-span-6 ${CARD} p-5`}>
-          <h2 className="text-sm font-bold text-zinc-950 dark:text-white mb-1">Monthly &amp; Seasonal Demand Pattern</h2>
-          <p className="text-xs text-zinc-500 mb-3">Average daily demand across observed months</p>
+          <h2 className="text-sm font-bold text-[#1E293B] dark:text-white mb-1">Monthly &amp; Seasonal Demand Pattern</h2>
+          <p className="text-xs text-slate-500 mb-3">Average daily demand across observed months</p>
           {seasonalPattern.length >= 2 ? (
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={seasonalPattern}>
                   <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#71717A" }} />
-                  <YAxis tick={{ fontSize: 11, fill: "#71717A" }} />
+                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: colors.axisTick }} />
+                  <YAxis tick={{ fontSize: 11, fill: colors.axisTick }} />
                   <Tooltip {...RECHARTS_TOOLTIP_PROPS} />
-                  <Line type="monotone" dataKey="avgDaily" name="Avg Daily Units" stroke="#3B82F6" strokeWidth={2.25} />
+                  <Line type="monotone" dataKey="avgDaily" name="Avg Daily Units" stroke={colors.neutral} strokeWidth={2.25} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="h-56 flex items-center justify-center text-xs text-zinc-500">
+            <div className="h-56 flex items-center justify-center text-xs text-slate-500">
               At least 2 months of historical data are needed to display seasonal patterns.
             </div>
           )}
@@ -346,30 +349,30 @@ export default function AnalyticsView({ job, darkMode, onNavigate }) {
       {/* Section 3: Inventory Analytics */}
       <div className={`${CARD} p-5`}>
         <div className="flex items-center gap-2 mb-3">
-          <Layers className="w-4 h-4 text-[#0F766E] dark:text-[#14B8A6]" />
-          <h2 className="text-sm font-bold text-zinc-950 dark:text-white">Inventory Efficiency Analytics</h2>
+          <Layers className="w-4 h-4 text-[#0891B2] dark:text-[#22D3EE]" />
+          <h2 className="text-sm font-bold text-[#1E293B] dark:text-white">Inventory Efficiency Analytics</h2>
         </div>
         {inventoryAnalytics ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-4 rounded-[6px] bg-[#F7F6F2] dark:bg-[#111318]">
-              <div className="text-[11px] text-zinc-500">Annualized Inventory Turnover</div>
+            <div className="p-4 rounded-[6px] bg-[#F8FAFC] dark:bg-[#111318]">
+              <div className="text-[11px] text-slate-500">Annualized Inventory Turnover</div>
               <div className="text-xl font-bold tabular-nums mt-1">{inventoryAnalytics.turnover}x</div>
-              <div className="text-[11px] text-zinc-500 mt-0.5">Based on observed daily velocity</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Based on observed daily velocity</div>
             </div>
-            <div className="p-4 rounded-[6px] bg-[#F7F6F2] dark:bg-[#111318]">
-              <div className="text-[11px] text-zinc-500">Days of Inventory on Hand</div>
+            <div className="p-4 rounded-[6px] bg-[#F8FAFC] dark:bg-[#111318]">
+              <div className="text-[11px] text-slate-500">Days of Inventory on Hand</div>
               <div className="text-xl font-bold tabular-nums mt-1">{inventoryAnalytics.daysOnHand} days</div>
-              <div className="text-[11px] text-zinc-500 mt-0.5">Aggregate stock coverage</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Aggregate stock coverage</div>
             </div>
-            <div className="p-4 rounded-[6px] bg-[#F7F6F2] dark:bg-[#111318]">
-              <div className="text-[11px] text-zinc-500">Excess Inventory SKUs</div>
-              <div className="text-xl font-bold tabular-nums mt-1 text-blue-600 dark:text-blue-400">{inventoryAnalytics.excessSkus}</div>
-              <div className="text-[11px] text-zinc-500 mt-0.5">&ge;60 days of cover</div>
+            <div className="p-4 rounded-[6px] bg-[#F8FAFC] dark:bg-[#111318]">
+              <div className="text-[11px] text-slate-500">Excess Inventory SKUs</div>
+              <div className="text-xl font-bold tabular-nums mt-1 text-[#0891B2] dark:text-[#22D3EE]">{inventoryAnalytics.excessSkus}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">&ge;60 days of cover</div>
             </div>
-            <div className="p-4 rounded-[6px] bg-[#F7F6F2] dark:bg-[#111318]">
-              <div className="text-[11px] text-zinc-500">Historical Stockout Frequency</div>
-              <div className="text-sm font-semibold text-zinc-400 mt-2">Unavailable</div>
-              <div className="text-[11px] text-zinc-500 mt-0.5">Requires historical stock snapshots</div>
+            <div className="p-4 rounded-[6px] bg-[#F8FAFC] dark:bg-[#111318]">
+              <div className="text-[11px] text-slate-500">Historical Stockout Frequency</div>
+              <div className="text-sm font-semibold text-slate-400 mt-2">Unavailable</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Requires historical stock snapshots</div>
             </div>
           </div>
         ) : (
@@ -384,19 +387,19 @@ export default function AnalyticsView({ job, darkMode, onNavigate }) {
       <div className={`${CARD} p-5 space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <GitCompare className="w-4 h-4 text-[#0F766E] dark:text-[#14B8A6]" />
+            <GitCompare className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
             <div>
-              <h2 className="text-sm font-bold text-zinc-950 dark:text-white">Interactive Comparison Tool</h2>
-              <p className="text-xs text-zinc-500">Compare up to 3 products or categories across historical &amp; forecasted periods</p>
+              <h2 className="text-sm font-bold text-[#1E293B] dark:text-white">Interactive Comparison Tool</h2>
+              <p className="text-xs text-slate-500">Compare up to 3 products or categories across historical &amp; forecasted periods</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 bg-[#F7F6F2] dark:bg-[#111318] p-1 rounded-[6px] border border-[#E5E3DC] dark:border-[#262A34]">
+          <div className="flex items-center gap-1 bg-[#F8FAFC] dark:bg-[#111318] p-1 rounded-[6px] border border-[#E2E8F0] dark:border-[#262A34]">
             <button
               type="button"
               onClick={() => setCompareMode("products")}
               className={`px-2.5 py-1 rounded-[4px] text-xs font-semibold cursor-pointer ${
-                compareMode === "products" ? "bg-[#0F766E] dark:bg-[#14B8A6] text-white dark:text-zinc-950" : "text-zinc-500"
+                compareMode === "products" ? "bg-[#2563EB] dark:bg-[#3B82F6] text-white" : "text-slate-500"
               }`}
             >
               Compare Products
@@ -405,7 +408,7 @@ export default function AnalyticsView({ job, darkMode, onNavigate }) {
               type="button"
               onClick={() => setCompareMode("categories")}
               className={`px-2.5 py-1 rounded-[4px] text-xs font-semibold cursor-pointer ${
-                compareMode === "categories" ? "bg-[#0F766E] dark:bg-[#14B8A6] text-white dark:text-zinc-950" : "text-zinc-500"
+                compareMode === "categories" ? "bg-[#2563EB] dark:bg-[#3B82F6] text-white" : "text-slate-500"
               }`}
             >
               Compare Categories
@@ -425,8 +428,8 @@ export default function AnalyticsView({ job, darkMode, onNavigate }) {
                     onClick={() => toggleItem(activeSkus, setSelectedSkus, s.sku)}
                     className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
                       active
-                        ? "bg-[#0F766E]/12 border-[#0F766E] text-[#0F766E] dark:text-[#14B8A6]"
-                        : "border-[#E5E3DC] dark:border-[#262A34] text-zinc-600 dark:text-zinc-400"
+                        ? "bg-[#2563EB]/12 border-[#2563EB] text-[#2563EB] dark:text-[#60A5FA]"
+                        : "border-[#E2E8F0] dark:border-[#262A34] text-slate-600 dark:text-slate-400"
                     }`}
                   >
                     {s.product_name} ({s.sku})
@@ -442,8 +445,8 @@ export default function AnalyticsView({ job, darkMode, onNavigate }) {
                     onClick={() => toggleItem(activeCats, setSelectedCats, cat)}
                     className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
                       active
-                        ? "bg-[#0F766E]/12 border-[#0F766E] text-[#0F766E] dark:text-[#14B8A6]"
-                        : "border-[#E5E3DC] dark:border-[#262A34] text-zinc-600 dark:text-zinc-400"
+                        ? "bg-[#2563EB]/12 border-[#2563EB] text-[#2563EB] dark:text-[#60A5FA]"
+                        : "border-[#E2E8F0] dark:border-[#262A34] text-slate-600 dark:text-slate-400"
                     }`}
                   >
                     {cat}
@@ -456,8 +459,8 @@ export default function AnalyticsView({ job, darkMode, onNavigate }) {
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={comparisonData}>
               <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-              <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#71717A" }} minTickGap={20} />
-              <YAxis tick={{ fontSize: 11, fill: "#71717A" }} />
+              <XAxis dataKey="date" tick={{ fontSize: 10, fill: colors.axisTick }} minTickGap={20} />
+              <YAxis tick={{ fontSize: 11, fill: colors.axisTick }} />
               <Tooltip {...RECHARTS_TOOLTIP_PROPS} />
               <Legend wrapperStyle={{ fontSize: "11px" }} />
               {(compareMode === "products" ? activeSkus : activeCats).map((key, idx) => (
@@ -466,7 +469,7 @@ export default function AnalyticsView({ job, darkMode, onNavigate }) {
                   type="monotone"
                   dataKey={key}
                   name={key}
-                  stroke={COMPARE_COLORS[idx % COMPARE_COLORS.length]}
+                  stroke={colors.categorical[idx % colors.categorical.length]}
                   strokeWidth={2}
                   dot={false}
                 />

@@ -15,6 +15,8 @@ import {
 import { RECHARTS_TOOLTIP_PROPS } from "../utils/chartTheme";
 import DataTable from "./ui/DataTable";
 import { useSaas } from "../context/SaasContext";
+import { downloadAuthenticatedFile } from "../utils/apiClient";
+import { useToast } from "./ui/ToastProvider";
 
 const URGENCY_BADGE = {
   critical: { label: "CRITICAL", cls: "bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30" },
@@ -25,7 +27,21 @@ const URGENCY_BADGE = {
 
 export default function InventoryReportView({ job, searchQuery, darkMode }) {
   const [selectedSku, setSelectedSku] = useState(null);
+  const [exportingType, setExportingType] = useState(null);
   const { hasFeature, openUpgradeModal } = useSaas();
+  const toast = useToast();
+
+  const handleDownload = async (type, url, fallbackName) => {
+    if (!job?.id || exportingType) return;
+    setExportingType(type);
+    try {
+      await downloadAuthenticatedFile(url, fallbackName);
+    } catch (err) {
+      toast.error(err.message || `Failed to export ${type.toUpperCase()}`);
+    } finally {
+      setExportingType(null);
+    }
+  };
 
   const skus = job?.skus || [];
   const categories = useMemo(
@@ -70,12 +86,14 @@ export default function InventoryReportView({ job, searchQuery, darkMode }) {
 
         <div className="flex flex-wrap items-center gap-2">
           {canExportPdf ? (
-            <a
-              href={`/api/jobs/${job.id}/pdf/`}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[8px] bg-white dark:bg-[#1E222D] border border-zinc-200 dark:border-slate-700 text-xs font-semibold text-red-500 hover:bg-red-500 hover:text-white hover:border-red-500 transition"
+            <button
+              type="button"
+              onClick={() => handleDownload("pdf", `/api/jobs/${job.id}/pdf/`, `inventory_report_${job.id}.pdf`)}
+              disabled={exportingType === "pdf"}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[8px] bg-white dark:bg-[#1E222D] border border-zinc-200 dark:border-slate-700 text-xs font-semibold text-red-500 hover:bg-red-500 hover:text-white hover:border-red-500 transition cursor-pointer disabled:opacity-60"
             >
-              <FileText className="w-3.5 h-3.5" /> PDF
-            </a>
+              <FileText className="w-3.5 h-3.5" /> {exportingType === "pdf" ? "Exporting..." : "PDF"}
+            </button>
           ) : (
             <button
               type="button"
@@ -85,12 +103,14 @@ export default function InventoryReportView({ job, searchQuery, darkMode }) {
               <Lock className="w-3.5 h-3.5" /> PDF (Basic+)
             </button>
           )}
-          <a
-            href={`/api/jobs/${job.id}/export-csv/`}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[8px] bg-white dark:bg-[#1E222D] border border-zinc-200 dark:border-slate-700 text-xs font-semibold text-emerald-500 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 transition"
+          <button
+            type="button"
+            onClick={() => handleDownload("csv", `/api/jobs/${job.id}/export-csv/`, `inventory_report_${job.id}.csv`)}
+            disabled={exportingType === "csv"}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[8px] bg-white dark:bg-[#1E222D] border border-zinc-200 dark:border-slate-700 text-xs font-semibold text-emerald-500 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 transition cursor-pointer disabled:opacity-60"
           >
-            <Download className="w-3.5 h-3.5" /> CSV
-          </a>
+            <Download className="w-3.5 h-3.5" /> {exportingType === "csv" ? "Exporting..." : "CSV"}
+          </button>
           <button
             onClick={() => window.print()}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[8px] bg-white dark:bg-[#1E222D] border border-zinc-200 dark:border-slate-700 text-xs font-semibold text-zinc-900 dark:text-white hover:bg-[#0F766E] hover:text-white hover:border-[#0F766E] transition cursor-pointer"
@@ -179,8 +199,8 @@ export default function InventoryReportView({ job, searchQuery, darkMode }) {
                       <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#71717A" }} minTickGap={20} />
                       <YAxis tick={{ fontSize: 10, fill: "#71717A" }} />
                       <Tooltip {...RECHARTS_TOOLTIP_PROPS} />
-                      <Line type="monotone" dataKey="actual" name="Historical" stroke="#64748B" strokeWidth={2} dot={false} />
-                      <Line type="monotone" dataKey="forecast" name="AI Forecast" stroke="#FE9F43" strokeWidth={2.5} dot={false} />
+                      <Line type="monotone" dataKey="actual" name="Historical" stroke="#2563EB" strokeWidth={2} dot={false} />
+                      <Line type="monotone" dataKey="forecast" name="AI Forecast" stroke="#8B5CF6" strokeDasharray="5 4" strokeWidth={2.25} dot={false} />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
@@ -197,14 +217,14 @@ export default function InventoryReportView({ job, searchQuery, darkMode }) {
                       <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#71717A" }} minTickGap={16} />
                       <YAxis tick={{ fontSize: 10, fill: "#71717A" }} />
                       <Tooltip {...RECHARTS_TOOLTIP_PROPS} />
-                      <ReferenceLine y={selectedSku.reorder_point} stroke="#EF4444" strokeDasharray="4 4" />
+                      <ReferenceLine y={selectedSku.reorder_point} stroke="#D97706" strokeDasharray="4 4" />
                       <Area
                         type="monotone"
                         dataKey="on_hand"
                         name="Simulated On-Hand"
-                        stroke="#0E9384"
-                        fill="#0E9384"
-                        fillOpacity={0.2}
+                        stroke="#0891B2"
+                        fill="#0891B2"
+                        fillOpacity={0.18}
                         strokeWidth={2}
                       />
                     </AreaChart>

@@ -156,3 +156,47 @@ export async function apiRequest(
 
   return attemptFetch(0);
 }
+
+export async function downloadAuthenticatedFile(url, fallbackFilename = "download") {
+  const { access } = getStoredTokens();
+  const headers = {};
+  if (access) {
+    headers.Authorization = `Bearer ${access}`;
+  }
+
+  let res = await fetch(url, { method: "GET", headers, credentials: "include" });
+
+  if (res.status === 401) {
+    const newAccess = await refreshAccessToken();
+    if (newAccess) {
+      headers.Authorization = `Bearer ${newAccess}`;
+      res = await fetch(url, { method: "GET", headers, credentials: "include" });
+    }
+  }
+
+  if (!res.ok) {
+    const contentType = res.headers.get("content-type") || "";
+    const data = contentType.includes("application/json")
+      ? await res.json().catch(() => ({}))
+      : await res.text().catch(() => "");
+    const msg =
+      (typeof data === "object" && (data.error || data.detail || data.message)) ||
+      `Download failed (${res.status})`;
+    const code = (typeof data === "object" && data.code) || `HTTP_${res.status}`;
+    throw new ApiError(msg, { status: res.status, code, details: data });
+  }
+
+  const disposition = res.headers.get("content-disposition") || "";
+  const match = disposition.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i);
+  const filename = match ? decodeURIComponent(match[1].trim()) : fallbackFilename;
+
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}

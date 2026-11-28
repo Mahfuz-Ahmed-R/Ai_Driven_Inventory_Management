@@ -35,7 +35,7 @@ def _simulate_policy_single_sku(
         rop = int(np.ceil(mean_d * lead_time + safety))
         batch = max(eoq_batch, int(np.ceil(mean_d * 7)))
 
-    on_hand = float(init_stock)
+    on_hand = float(init_stock) if init_stock is not None else 0.0
     pipeline: dict[int, float] = {}
     total_holding, total_stockout_cost, total_order_cost = 0.0, 0.0, 0.0
     total_inv_sum, met_units, total_demand, stockout_units = 0.0, 0.0, 0.0, 0.0

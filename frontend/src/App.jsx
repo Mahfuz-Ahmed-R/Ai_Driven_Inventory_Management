@@ -476,7 +476,7 @@ function AppContent() {
             )}
 
             {activeTab === "replenishment" && (
-              <ReplenishmentView job={activeJob} searchQuery={debouncedSearch} darkMode={darkMode} onNavigate={navigateTo} />
+              <ReplenishmentView job={activeJob} onJobUpdated={setActiveJob} searchQuery={debouncedSearch} darkMode={darkMode} onNavigate={navigateTo} />
             )}
 
             {activeTab === "analytics" && (

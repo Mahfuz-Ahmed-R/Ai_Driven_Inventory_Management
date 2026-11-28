@@ -81,17 +81,24 @@ def execute_analysis_job(
             "message": f"Selected {backtest_metrics['selected_model']} and generated {max_h}-day forecasts for {len(forecasts)} SKUs.",
         })
 
-        # Step 3: Digital Twin Simulation
+        # Step 3: Inventory Depletion & Replenishment Calculation
         _emit(job_id, {
             "step": 3,
             "status": "running",
             "progress": 70,
-            "message": f"Running Digital Twin inventory simulation (Lead time: {job.lead_time_days}d)...",
+            "message": "Calculating projected inventory depletion & replenishment recommendations...",
         })
+        horizon_days = int(meta.get("forecast_horizon_days", 28) or 28)
+        has_real_stock = bool(meta.get("has_real_stock", False))
         sku_objects = []
         sku_dicts = []
         for sku_id, f_data in forecasts.items():
-            dt_res = simulate_sku_digital_twin(f_data, lead_time_days=job.lead_time_days)
+            dt_res = simulate_sku_digital_twin(
+                f_data,
+                lead_time_days=job.lead_time_days,
+                horizon_days=horizon_days,
+            )
+            stock_val = float(f_data["current_stock"]) if f_data["current_stock"] is not None else 0.0
             sku_obj = SKUForecast(
                 job=job,
                 sku=sku_id,
@@ -99,7 +106,7 @@ def execute_analysis_job(
                 category=f_data["category"],
                 store_id=f_data["store_id"],
                 price=f_data["price"],
-                current_stock=f_data["current_stock"],
+                current_stock=stock_val,
                 avg_daily_velocity=f_data["avg_daily_velocity"],
                 total_28d_demand=f_data["total_28d_demand"],
                 days_left=dt_res["days_left"],
@@ -120,6 +127,11 @@ def execute_analysis_job(
                     "forecast_sales": f_data["forecast_sales"],
                     "forecast_lower": f_data["forecast_lower"],
                     "forecast_upper": f_data["forecast_upper"],
+                    "has_real_stock": dt_res.get("has_real_stock", has_real_stock),
+                    "has_threshold": dt_res.get("has_threshold", False),
+                    "critical_stock_date": dt_res.get("critical_stock_date"),
+                    "unit_cost": f_data.get("unit_cost"),
+                    "backtest_metrics": f_data.get("backtest_metrics"),
                 },
                 sawtooth_payload=dt_res["sawtooth"],
             )
@@ -128,7 +140,7 @@ def execute_analysis_job(
                 "sku": sku_id,
                 "product_name": f_data["product_name"],
                 "category": f_data["category"],
-                "current_stock": f_data["current_stock"],
+                "current_stock": stock_val,
                 "days_left": dt_res["days_left"],
                 "run_out_date": dt_res["run_out_date"],
                 "urgency": dt_res["urgency"],
@@ -140,29 +152,32 @@ def execute_analysis_job(
 
         SKUForecast.objects.bulk_create(sku_objects)
 
-        # Step 4: Policy Benchmark (EOQ vs Safety-Stock vs ML)
+        # Step 4: Policy Benchmark (only when real stock is available)
         _emit(job_id, {
             "step": 4,
             "status": "running",
             "progress": 82,
-            "message": "Benchmarking EOQ vs Safety-Stock vs ML/AI Replenishment Policies...",
+            "message": "Evaluating replenishment policies..." if has_real_stock else "Skipping stock policy benchmark (no stock data)...",
         })
-        policy_summary = run_policy_benchmark(forecasts, lead_time=job.lead_time_days)
-        PolicyBenchmark.objects.bulk_create([
-            PolicyBenchmark(job=job, **p) for p in policy_summary
-        ])
+        policy_summary = run_policy_benchmark(forecasts, lead_time=job.lead_time_days) if has_real_stock else []
+        if policy_summary:
+            PolicyBenchmark.objects.bulk_create([
+                PolicyBenchmark(job=job, **p) for p in policy_summary
+            ])
 
         # Aggregate KPIs & Charts
         total_forecast_units = round(sum(s["total_28d_demand"] for s in sku_dicts), 1)
         projected_revenue = round(sum(s["total_28d_demand"] * s["price"] for s in sku_dicts), 2)
-        total_inventory_value = round(sum(s["current_stock"] * s["price"] for s in sku_dicts), 2)
-        total_reorder_cost = round(sum(s["order_cost"] for s in sku_dicts), 2)
+        total_current_stock = round(sum(s["current_stock"] for s in sku_dicts), 1) if has_real_stock else None
+        total_inventory_value = round(sum(s["current_stock"] * s["price"] for s in sku_dicts), 2) if has_real_stock else 0.0
+        total_suggested_order_qty = int(sum(s["suggested_order_qty"] for s in sku_dicts)) if has_real_stock else 0
+        total_reorder_cost = round(sum(s["order_cost"] for s in sku_dicts), 2) if has_real_stock else 0.0
         critical_skus = sorted([s for s in sku_dicts if s["urgency"] == "critical"], key=lambda x: x["days_left"])
         watch_count = sum(1 for s in sku_dicts if s["urgency"] == "watch")
         overstock_count = sum(1 for s in sku_dicts if s["urgency"] == "overstock")
         healthy_count = sum(1 for s in sku_dicts if s["urgency"] == "healthy")
-        out_of_stock_count = sum(1 for s in sku_dicts if s["current_stock"] <= 0)
-        reorder_needed_count = sum(1 for s in sku_dicts if s["suggested_order_qty"] > 0)
+        out_of_stock_count = sum(1 for s in sku_dicts if has_real_stock and s["current_stock"] <= 0)
+        reorder_needed_count = sum(1 for s in sku_dicts if has_real_stock and s["suggested_order_qty"] > 0)
 
         eoq_row = next((p for p in policy_summary if p["policy_key"] == "eoq"), {})
         ml_row = next((p for p in policy_summary if p["policy_key"] == "ml"), {})
@@ -191,6 +206,8 @@ def execute_analysis_job(
             "total_skus": len(sku_dicts),
             "total_forecast_units": total_forecast_units,
             "projected_revenue": projected_revenue,
+            "total_current_stock": total_current_stock,
+            "total_suggested_order_qty": total_suggested_order_qty,
             "total_inventory_value": total_inventory_value,
             "total_reorder_cost": total_reorder_cost,
             "critical_count": len(critical_skus),

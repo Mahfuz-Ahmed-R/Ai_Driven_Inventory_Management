@@ -149,7 +149,7 @@ export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollaps
           <button
             onClick={() => setCollapsed(!collapsed)}
             aria-label="Toggle sidebar"
-            className="hidden lg:flex absolute -right-3 top-5 w-6 h-6 rounded-full bg-white dark:bg-[#181B22] text-zinc-600 dark:text-zinc-300 border border-[#E5E3DC] dark:border-[#262A34] items-center justify-center shadow-xs hover:border-[#0F766E] dark:hover:border-[#14B8A6] hover:text-[#0F766E] dark:hover:text-[#14B8A6] transition cursor-pointer"
+            className="hidden lg:flex absolute -right-3 top-5 w-6 h-6 rounded-full bg-white dark:bg-[#181B22] text-slate-600 dark:text-slate-300 border border-[#E2E8F0] dark:border-[#262A34] items-center justify-center shadow-xs hover:border-[#2563EB] dark:hover:border-[#3B82F6] hover:text-[#2563EB] dark:hover:text-[#3B82F6] transition cursor-pointer"
           >
             {collapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
           </button>
@@ -186,16 +186,16 @@ export default function Sidebar({ activeTab, setActiveTab, collapsed, setCollaps
                               : "md:justify-center md:px-2 lg:justify-start lg:gap-3 lg:px-3"
                           } py-2 rounded-[6px] text-[13px] transition cursor-pointer ${
                             active
-                              ? "bg-[#0F766E]/10 text-[#0F766E] dark:bg-[#14B8A6]/15 dark:text-[#14B8A6] font-semibold"
-                              : "font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 hover:text-zinc-900 dark:hover:text-white"
+                              ? "bg-[#2563EB]/10 text-[#2563EB] dark:bg-[#3B82F6]/15 dark:text-[#60A5FA] font-semibold"
+                              : "font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-[#1E293B] dark:hover:text-white"
                           }`}
                           title={item.label}
                         >
                           <Icon
                             className={`w-4 h-4 shrink-0 ${
                               active
-                                ? "text-[#0F766E] dark:text-[#14B8A6]"
-                                : "text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300"
+                                ? "text-[#2563EB] dark:text-[#60A5FA]"
+                                : "text-slate-400 dark:text-slate-500 group-hover:text-slate-700 dark:group-hover:text-slate-300"
                             }`}
                           />
                           <span className={`flex-1 items-center justify-between gap-2 truncate ${flexLabelVisibility}`}>

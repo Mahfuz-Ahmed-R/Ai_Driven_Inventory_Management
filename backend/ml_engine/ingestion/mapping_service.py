@@ -54,6 +54,16 @@ COLUMN_ALIASES: dict[str, list[str]] = {
     ],
     StandardField.CURRENT_STOCK.value: [
         "current_stock", "on_hand", "stock", "instock", "qty_on_hand", "available_stock",
+        "on_hand_qty", "available_quantity", "stock_on_hand",
+    ],
+    StandardField.UNIT_COST.value: [
+        "unit_cost", "cost", "cost_price", "cogs", "purchase_cost", "wholesale_cost",
+    ],
+    StandardField.MIN_STOCK_LEVEL.value: [
+        "min_stock_level", "minimum_stock", "min_stock", "min_qty", "reorder_threshold", "min_level",
+    ],
+    StandardField.SAFETY_STOCK.value: [
+        "safety_stock", "buffer_stock", "safety_buffer", "safety_qty",
     ],
 }
 
@@ -115,7 +125,7 @@ class LLMColumnMappingService:
             "   - 'Ambiguous Dataset' (unclear or insufficient structure)\n"
             "2. Map every source column to one of the standardized fields:\n"
             "   Required for Sales History: 'date', 'product_id', 'quantity'\n"
-            "   Optional: 'product_name', 'selling_price', 'revenue', 'discount', 'category', 'store_id', 'current_stock'\n"
+            "   Optional: 'product_name', 'selling_price', 'revenue', 'discount', 'category', 'store_id', 'current_stock', 'unit_cost', 'min_stock_level', 'safety_stock'\n"
             "   If a column does not fit any standardized field, map it to 'unmapped'.\n"
             "3. Provide confidence scores (0.0 to 1.0), list any missing_required_fields, and note potential data_quality_issues.\n"
             "4. Set needs_user_confirmation=true if any mapping has confidence < 0.75 or if multiple columns could represent the same field.\n"

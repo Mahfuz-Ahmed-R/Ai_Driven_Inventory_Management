@@ -14,6 +14,7 @@ from .saas_views import TIER_CONFIGS, get_active_workspace_profile
 from ml_engine.ingestion.upload_service import CSVUploadService, MAX_CSV_SIZE_BYTES
 from ml_engine.validator import generate_sample_csv_bytes
 from ml_engine.pdf_report import build_pdf_report
+from ml_engine.digital_twin import simulate_sku_digital_twin
 
 
 def _serialize_job_summary(job: AnalysisJob) -> dict:
@@ -159,6 +160,99 @@ def job_detail(request, job_id):
     if request.method == "DELETE":
         job.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+    return Response(_serialize_job_detail(job))
+
+
+@api_view(["PATCH"])
+@parser_classes([JSONParser])
+@require_auth
+def update_job_stock(request, job_id):
+    """Manually enter or update current_stock (and optional safety_stock) for SKUs in a job."""
+    job = get_object_or_404(AnalysisJob, id=job_id, user=request.user)
+    stock_updates = request.data.get("stock_updates") or {}
+    safety_updates = request.data.get("safety_stock_updates") or {}
+    try:
+        horizon_days = max(1, min(365, int(request.data.get("horizon_days", 28))))
+    except (TypeError, ValueError):
+        horizon_days = 28
+
+    if not isinstance(stock_updates, dict) or not stock_updates:
+        return Response(
+            {"error": "Provide stock_updates mapping SKU -> non-negative number."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    skus = list(job.skus.all())
+    updated_any = False
+    for s in skus:
+        payload = dict(s.forecast_payload or {})
+        if s.sku in stock_updates:
+            try:
+                val = max(0.0, float(stock_updates[s.sku]))
+            except (TypeError, ValueError):
+                continue
+            s.current_stock = val
+            payload["has_real_stock"] = True
+            updated_any = True
+
+        if s.sku in safety_updates:
+            try:
+                s_val = max(0, int(float(safety_updates[s.sku])))
+                s.safety_stock = s_val
+                payload["has_threshold"] = s_val > 0
+            except (TypeError, ValueError):
+                pass
+
+        if payload.get("has_real_stock"):
+            dt_res = simulate_sku_digital_twin(
+                {
+                    "forecast_sales": payload.get("forecast_sales", []),
+                    "forecast_dates": payload.get("forecast_dates", []),
+                    "current_stock": s.current_stock,
+                    "avg_daily_velocity": s.avg_daily_velocity,
+                    "price": s.price,
+                    "unit_cost": payload.get("unit_cost"),
+                    "safety_stock": s.safety_stock if payload.get("has_threshold") else None,
+                    "min_stock_level": s.reorder_point if payload.get("has_threshold") else None,
+                },
+                lead_time_days=job.lead_time_days,
+                horizon_days=horizon_days,
+            )
+            s.days_left = dt_res["days_left"]
+            s.run_out_date = dt_res["run_out_date"]
+            s.urgency = dt_res["urgency"]
+            s.safety_stock = dt_res["safety_stock"]
+            s.reorder_point = dt_res["reorder_point"]
+            s.suggested_order_qty = dt_res["suggested_order_qty"]
+            s.order_cost = dt_res["order_cost"]
+            s.reorder_by = dt_res["reorder_by"]
+            s.sawtooth_payload = dt_res["sawtooth"]
+            payload["critical_stock_date"] = dt_res.get("critical_stock_date")
+            payload["has_threshold"] = dt_res.get("has_threshold", False)
+
+        s.forecast_payload = payload
+        s.save()
+
+    if updated_any:
+        meta = dict(job.dataset_meta or {})
+        meta["has_real_stock"] = True
+        job.dataset_meta = meta
+
+        kpis = dict(job.summary_kpis or {})
+        kpis["has_real_stock"] = True
+        kpis["total_current_stock"] = round(sum(float(x.current_stock or 0) for x in skus), 1)
+        kpis["total_inventory_value"] = round(sum(float(x.current_stock or 0) * float(x.price or 0) for x in skus), 2)
+        kpis["total_suggested_order_qty"] = int(sum(int(x.suggested_order_qty or 0) for x in skus))
+        kpis["total_reorder_cost"] = round(sum(float(x.order_cost or 0) for x in skus), 2)
+        kpis["critical_count"] = sum(1 for x in skus if x.urgency == "critical")
+        kpis["watch_count"] = sum(1 for x in skus if x.urgency == "watch")
+        kpis["healthy_count"] = sum(1 for x in skus if x.urgency == "healthy")
+        kpis["overstock_count"] = sum(1 for x in skus if x.urgency == "overstock")
+        kpis["out_of_stock_count"] = sum(1 for x in skus if float(x.current_stock or 0) <= 0)
+        kpis["reorder_needed_count"] = sum(1 for x in skus if int(x.suggested_order_qty or 0) > 0)
+        job.summary_kpis = kpis
+        job.save(update_fields=["dataset_meta", "summary_kpis"])
+
     return Response(_serialize_job_detail(job))
 
 

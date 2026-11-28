@@ -88,8 +88,8 @@ export default function PolicyBenchmarkView({ job, darkMode }) {
               <YAxis tick={{ fontSize: 11, fill: "#71717A" }} />
               <Tooltip {...RECHARTS_TOOLTIP_PROPS} />
               <Legend />
-              <Bar dataKey="total_cost" name="Total Cost ($)" fill="#DC2626" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="net_profit" name="Net Profit ($)" fill={darkMode ? "#14B8A6" : "#0F766E"} radius={[4, 4, 0, 0]} />
+              <Bar dataKey="total_cost" name="Total Cost ($)" fill={darkMode ? "#EF4444" : "#DC2626"} radius={[4, 4, 0, 0]} />
+              <Bar dataKey="net_profit" name="Net Profit ($)" fill={darkMode ? "#22C55E" : "#16A34A"} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>

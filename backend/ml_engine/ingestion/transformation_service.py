@@ -18,10 +18,14 @@ UNIVERSAL_SCHEMA_COLUMNS = [
     "quantity",
     "product_name",
     "selling_price",
+    "unit_cost",
     "revenue",
     "discount",
     "category",
     "store_id",
+    "current_stock",
+    "min_stock_level",
+    "safety_stock",
 ]
 
 
@@ -74,27 +78,39 @@ class DataTransformationService:
         cat_col = resolved_mapping.get(StandardField.CATEGORY.value)
         store_col = resolved_mapping.get(StandardField.STORE_ID.value)
         stock_col = resolved_mapping.get(StandardField.CURRENT_STOCK.value)
+        cost_col = resolved_mapping.get(StandardField.UNIT_COST.value)
+        min_stock_col = resolved_mapping.get(StandardField.MIN_STOCK_LEVEL.value)
+        safety_col = resolved_mapping.get(StandardField.SAFETY_STOCK.value)
 
         work["product_name"] = raw_df.loc[idx, name_col].fillna(work["product_id"]).astype(str).str.strip() if name_col else work["product_id"]
         work["category"] = raw_df.loc[idx, cat_col].fillna("General").astype(str).str.strip() if cat_col else "General"
         work["store_id"] = raw_df.loc[idx, store_col].fillna("MAIN_STORE").astype(str).str.strip() if store_col else "MAIN_STORE"
         work["selling_price"] = pd.to_numeric(raw_df.loc[idx, price_col], errors="coerce") if price_col else np.nan
+        work["unit_cost"] = pd.to_numeric(raw_df.loc[idx, cost_col], errors="coerce") if cost_col else np.nan
         work["revenue"] = pd.to_numeric(raw_df.loc[idx, rev_col], errors="coerce") if rev_col else np.nan
         work["discount"] = pd.to_numeric(raw_df.loc[idx, disc_col], errors="coerce").fillna(0.0) if disc_col else 0.0
         work["current_stock"] = pd.to_numeric(raw_df.loc[idx, stock_col], errors="coerce") if stock_col else np.nan
+        work["min_stock_level"] = pd.to_numeric(raw_df.loc[idx, min_stock_col], errors="coerce") if min_stock_col else np.nan
+        work["safety_stock"] = pd.to_numeric(raw_df.loc[idx, safety_col], errors="coerce") if safety_col else np.nan
+
+        has_real_price = bool(
+            (price_col is not None and work["selling_price"].notna().any())
+            or (rev_col is not None and work["revenue"].notna().any())
+        )
 
         # Derive selling_price from revenue/quantity if price is missing
         if work["selling_price"].isna().all() and not work["revenue"].isna().all():
             safe_qty = work["quantity"].replace(0, np.nan)
             work["selling_price"] = (work["revenue"] / safe_qty).round(2)
 
-        work["selling_price"] = work["selling_price"].fillna(18.0).clip(lower=0.5)
+        work["selling_price"] = work["selling_price"].fillna(0.0).clip(lower=0.0)
         if work["revenue"].isna().all():
             work["revenue"] = (work["quantity"] * work["selling_price"] - work["discount"]).clip(lower=0.0)
         else:
             work["revenue"] = work["revenue"].fillna(work["quantity"] * work["selling_price"]).clip(lower=0.0)
 
-        # Aggregate transaction-level records into daily product-level sales
+        # Aggregate transaction-level records into daily product-level sales.
+        # For stock/threshold snapshots, take the latest valid observation per product (never sum).
         daily = (
             work.groupby(["product_id", "date"], as_index=False)
             .agg(
@@ -102,10 +118,13 @@ class DataTransformationService:
                 revenue=("revenue", "sum"),
                 discount=("discount", "sum"),
                 selling_price=("selling_price", "mean"),
+                unit_cost=("unit_cost", "last"),
                 product_name=("product_name", "last"),
                 category=("category", "last"),
                 store_id=("store_id", "last"),
                 current_stock=("current_stock", "last"),
+                min_stock_level=("min_stock_level", "last"),
+                safety_stock=("safety_stock", "last"),
             )
         )
         daily["observation_status"] = np.where(daily["quantity"] == 0, "zero_sales", "observed")
@@ -119,7 +138,11 @@ class DataTransformationService:
         latest_meta = (
             daily.sort_values("date")
             .groupby("product_id", as_index=False)
-            .last()[["product_id", "product_name", "category", "store_id", "selling_price", "current_stock"]]
+            .last()[[
+                "product_id", "product_name", "category", "store_id",
+                "selling_price", "unit_cost", "current_stock",
+                "min_stock_level", "safety_stock",
+            ]]
         )
 
         grid = pd.MultiIndex.from_product([products, all_dates], names=["product_id", "date"]).to_frame(index=False)
@@ -139,13 +162,13 @@ class DataTransformationService:
         merged["quantity"] = merged["quantity"].fillna(0.0).astype(float)
         merged["revenue"] = merged["revenue"].fillna(0.0).astype(float)
         merged["discount"] = merged["discount"].fillna(0.0).astype(float)
-        merged["selling_price"] = merged["selling_price"].fillna(18.0).round(2)
+        merged["selling_price"] = merged["selling_price"].fillna(0.0).round(2)
 
-        # Fill missing current_stock with realistic baseline if absent
-        prod_means = merged.groupby("product_id")["quantity"].transform("mean").clip(lower=0.5)
-        rng = np.random.default_rng(42)
-        fallback_stock = np.maximum(2, np.round(prod_means * rng.uniform(4.0, 22.0, size=len(merged))))
-        merged["current_stock"] = merged["current_stock"].fillna(pd.Series(fallback_stock, index=merged.index))
+        # Never invent missing stock or threshold values
+        has_real_stock = bool(stock_col is not None and merged["current_stock"].notna().any())
+        has_unit_cost = bool(cost_col is not None and merged["unit_cost"].notna().any())
+        has_min_stock = bool(min_stock_col is not None and merged["min_stock_level"].notna().any())
+        has_safety_stock = bool(safety_col is not None and merged["safety_stock"].notna().any())
 
         merged = merged.sort_values(["product_id", "date"]).reset_index(drop=True)
 
@@ -164,8 +187,11 @@ class DataTransformationService:
             "date_start": min_date.strftime("%Y-%m-%d"),
             "date_end": max_date.strftime("%Y-%m-%d"),
             "categories": sorted(merged["category"].unique().tolist()),
-            "has_real_stock": bool(stock_col is not None),
-            "has_real_price": bool(price_col is not None or rev_col is not None),
+            "has_real_stock": has_real_stock,
+            "has_real_price": has_real_price,
+            "has_unit_cost": has_unit_cost,
+            "has_min_stock_level": has_min_stock,
+            "has_safety_stock": has_safety_stock,
             "observed_days": int((merged["observation_status"] == "observed").sum()),
             "explicit_zero_days": int((merged["observation_status"] == "zero_sales").sum()),
             "missing_calendar_days": missing_calendar_days,
@@ -185,6 +211,9 @@ class DataTransformationService:
             "category": standardized_df["category"].astype(str),
             "store_id": standardized_df["store_id"].astype(str),
             "price": standardized_df["selling_price"].astype(float),
-            "current_stock": standardized_df["current_stock"].astype(float),
+            "unit_cost": pd.to_numeric(standardized_df["unit_cost"], errors="coerce") if "unit_cost" in standardized_df.columns else np.nan,
+            "current_stock": pd.to_numeric(standardized_df["current_stock"], errors="coerce") if "current_stock" in standardized_df.columns else np.nan,
+            "min_stock_level": pd.to_numeric(standardized_df["min_stock_level"], errors="coerce") if "min_stock_level" in standardized_df.columns else np.nan,
+            "safety_stock": pd.to_numeric(standardized_df["safety_stock"], errors="coerce") if "safety_stock" in standardized_df.columns else np.nan,
         })
         return df.sort_values(["sku", "date"]).reset_index(drop=True)

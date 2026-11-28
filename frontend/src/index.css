@@ -8,49 +8,83 @@
 
 :root {
   color-scheme: light;
-  --bg-canvas: #f7f6f2;
+  --bg-canvas: #f8fafc;
   --bg-surface: #ffffff;
-  --bg-subtle: #efede7;
-  --border-hairline: #e5e3dc;
-  --accent-primary: #0f766e;
-  --accent-primary-hover: #115e59;
-  --accent-warm: #b45309;
+  --bg-subtle: #f1f5f9;
+  --border-hairline: #e2e8f0;
+
+  /* Semantic Core Palette */
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-forecast: #8b5cf6;
+  --color-success: #16a34a;
+  --color-danger: #dc2626;
+  --color-danger-dark: #991b1b;
+  --color-warning: #d97706;
+  --color-info: #0891b2;
+  --color-revenue: #0d9488;
+  --color-neutral: #64748b;
+  --text-main: #1e293b;
+  --text-muted: #64748b;
+
+  /* Legacy alias mapped to Primary Blue */
+  --accent-primary: var(--color-primary);
+  --accent-primary-hover: var(--color-primary-hover);
+  --accent-warm: var(--color-warning);
+
+  /* Chart & Tooltip Tokens */
   --tooltip-bg: #ffffff;
-  --tooltip-border: #e5e3dc;
-  --tooltip-text: #18181b;
-  --tooltip-label: #52525b;
-  --cursor-fill: rgba(15, 118, 110, 0.05);
-  --cursor-stroke: #a1a1aa;
+  --tooltip-border: #e2e8f0;
+  --tooltip-text: #1e293b;
+  --tooltip-label: #475569;
+  --cursor-fill: rgba(37, 99, 235, 0.06);
+  --cursor-stroke: #94a3b8;
 }
 
 html.dark {
   color-scheme: dark;
-  --bg-canvas: #111318;
+  --bg-canvas: #0f172a;
   --bg-surface: #181b22;
   --bg-subtle: #1e222b;
   --border-hairline: #262a34;
-  --accent-primary: #14b8a6;
-  --accent-primary-hover: #0d9488;
-  --accent-warm: #d97706;
+
+  /* Dark-Mode Accessible Semantic Palette */
+  --color-primary: #3b82f6;
+  --color-primary-hover: #2563eb;
+  --color-forecast: #a78bfa;
+  --color-success: #22c55e;
+  --color-danger: #ef4444;
+  --color-danger-dark: #b91c1c;
+  --color-warning: #f59e0b;
+  --color-info: #06b6d4;
+  --color-revenue: #14b8a6;
+  --color-neutral: #94a3b8;
+  --text-main: #f1f5f9;
+  --text-muted: #94a3b8;
+
+  --accent-primary: var(--color-primary);
+  --accent-primary-hover: var(--color-primary-hover);
+  --accent-warm: var(--color-warning);
+
   --tooltip-bg: #181b22;
   --tooltip-border: #262a34;
-  --tooltip-text: #f4f4f5;
-  --tooltip-label: #a1a1aa;
-  --cursor-fill: rgba(20, 184, 166, 0.08);
-  --cursor-stroke: #52525b;
+  --tooltip-text: #f1f5f9;
+  --tooltip-label: #94a3b8;
+  --cursor-fill: rgba(59, 130, 246, 0.08);
+  --cursor-stroke: #64748b;
 }
 
 body {
   font-family: var(--font-sans);
   background-color: var(--bg-canvas);
-  color: #f4f4f5;
+  color: var(--text-main);
   overflow-x: clip;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
 html:not(.dark) body {
   background-color: var(--bg-canvas);
-  color: #18181b;
+  color: var(--text-main);
 }
 
 .tabular-nums {

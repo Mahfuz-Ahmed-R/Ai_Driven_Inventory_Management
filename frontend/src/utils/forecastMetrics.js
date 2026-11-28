@@ -1,3 +1,5 @@
+import { STATUS_BADGE_CLASSES } from "./semanticColors";
+
 /**
  * Shared business & forecasting metric helpers derived strictly from backend job data.
  * Never invents hardcoded or fake numbers.
@@ -94,7 +96,7 @@ export function classifyInventoryStatus(sku, realStockAvailable = true) {
     return {
       key: "unavailable",
       label: "Stock Unavailable",
-      cls: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-400 border border-zinc-500/30",
+      cls: STATUS_BADGE_CLASSES.neutral,
     };
   }
   const stock = Number(sku?.current_stock ?? 0);
@@ -106,71 +108,159 @@ export function classifyInventoryStatus(sku, realStockAvailable = true) {
     return {
       key: "out_of_stock",
       label: "Out of Stock",
-      cls: "bg-red-500/20 text-red-700 dark:text-red-400 border border-red-500/40",
+      cls: STATUS_BADGE_CLASSES.out_of_stock,
     };
   }
   if (sku?.urgency === "critical" || (safety > 0 && stock <= safety)) {
     return {
       key: "critical",
       label: "Critical Stock",
-      cls: "bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30",
+      cls: STATUS_BADGE_CLASSES.critical,
     };
   }
   if (sku?.urgency === "watch" || (rop > 0 && stock <= rop)) {
     return {
       key: "low",
       label: "Low Stock",
-      cls: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30",
+      cls: STATUS_BADGE_CLASSES.low,
     };
   }
   if (sku?.urgency === "overstock" || daysLeft >= 60) {
     return {
       key: "excess",
       label: "Excess Stock",
-      cls: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30",
+      cls: STATUS_BADGE_CLASSES.info,
     };
   }
   return {
     key: "healthy",
     label: "Healthy Stock",
-    cls: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30",
+    cls: STATUS_BADGE_CLASSES.healthy,
   };
 }
 
-export function classifyReplenishmentPriority(sku) {
-  const stock = Number(sku?.current_stock ?? 0);
-  const qty = Number(sku?.suggested_order_qty ?? 0);
-  if (qty <= 0 && stock > Number(sku?.reorder_point ?? 0)) {
+export function computeSkuDepletionForHorizon(sku, horizon = 28, realStock = true) {
+  const payload = sku?.forecast_payload || {};
+  const fSales = (payload.forecast_sales || []).slice(0, horizon);
+  const fDates = (payload.forecast_dates || []).slice(0, horizon);
+  const forecastedDemand = fSales.length
+    ? Number(fSales.reduce((a, b) => a + Number(b || 0), 0).toFixed(1))
+    : Number(((sku?.avg_daily_velocity || 0) * horizon).toFixed(1));
+
+  const skuHasStock = realStock && payload.has_real_stock !== false;
+  if (!skuHasStock) {
     return {
-      key: "none",
-      label: "No Action Required",
-      cls: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30",
+      hasStock: false,
+      currentStock: null,
+      forecastedDemand,
+      projectedRemainingStock: null,
+      daysUntilStockout: null,
+      stockoutDate: null,
+      criticalStockDate: null,
+      hasThreshold: false,
+      threshold: 0,
+      safetyStock: 0,
+      suggestedOrderQty: null,
+      depletionSeries: [],
     };
   }
-  if (stock <= 0 || sku?.urgency === "critical") {
+
+  const currentStock = Math.max(0, Number(sku?.current_stock ?? 0));
+  const hasThreshold = Boolean(payload.has_threshold);
+  const safetyStock = hasThreshold ? Math.max(0, Number(sku?.safety_stock || 0)) : 0;
+  const threshold = hasThreshold ? Math.max(safetyStock, Number(sku?.reorder_point || 0)) : 0;
+
+  let cumDemand = 0;
+  let daysUntilStockout = null;
+  let stockoutDate = null;
+  let criticalStockDate = null;
+  const depletionSeries = [];
+
+  for (let i = 0; i < fSales.length; i += 1) {
+    const d = Math.max(0, Number(fSales[i] || 0));
+    cumDemand += d;
+    const rawRem = currentStock - cumDemand;
+    const projectedStock = Math.max(0, Number(rawRem.toFixed(1)));
+    if (rawRem <= 0 && daysUntilStockout === null) {
+      daysUntilStockout = i + 1;
+      stockoutDate = fDates[i] || null;
+    }
+    if (hasThreshold && criticalStockDate === null && projectedStock <= threshold) {
+      criticalStockDate = fDates[i] || null;
+    }
+    depletionSeries.push({
+      date: fDates[i],
+      projected_stock: projectedStock,
+      cumulative_demand: Number(cumDemand.toFixed(1)),
+      daily_demand: Number(d.toFixed(1)),
+      threshold: hasThreshold ? threshold : null,
+    });
+  }
+
+  if (daysUntilStockout === null) {
+    const avgDaily = fSales.length ? forecastedDemand / fSales.length : Number(sku?.avg_daily_velocity || 0);
+    daysUntilStockout = avgDaily > 0 ? Math.min(999, Math.max(fSales.length + 1, Math.round(currentStock / avgDaily))) : 999;
+    stockoutDate = `Safe (>${fSales.length || horizon}d)`;
+  }
+
+  const projectedRemainingStock = Math.max(0, Number((currentStock - forecastedDemand).toFixed(1)));
+  const targetInventory = forecastedDemand + safetyStock;
+  const suggestedOrderQty = Math.max(0, Math.ceil(targetInventory - currentStock));
+
+  return {
+    hasStock: true,
+    currentStock,
+    forecastedDemand,
+    projectedRemainingStock,
+    daysUntilStockout,
+    stockoutDate,
+    criticalStockDate,
+    hasThreshold,
+    threshold,
+    safetyStock,
+    suggestedOrderQty,
+    depletionSeries,
+  };
+}
+
+export function classifyReplenishmentPriority(sku, depletion = null, horizon = 28) {
+  const stock = depletion ? depletion.currentStock : Number(sku?.current_stock ?? 0);
+  const qty = depletion ? depletion.suggestedOrderQty : Number(sku?.suggested_order_qty ?? 0);
+  const daysLeft = depletion ? depletion.daysUntilStockout : Number(sku?.days_left ?? 999);
+  const hasThreshold = depletion ? depletion.hasThreshold : Boolean(sku?.forecast_payload?.has_threshold);
+  const threshold = depletion ? depletion.threshold : Number(sku?.reorder_point ?? 0);
+
+  if (stock === null || qty === null) {
     return {
-      key: "urgent",
-      label: "Urgent",
-      cls: "bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30",
+      key: "unavailable",
+      label: "Stock Required",
+      cls: STATUS_BADGE_CLASSES.neutral,
     };
   }
-  if (sku?.urgency === "watch" || stock <= Number(sku?.reorder_point ?? 0)) {
+  if (stock <= 0 || (daysLeft !== null && daysLeft <= 7)) {
+    return {
+      key: "critical",
+      label: "Critical",
+      cls: STATUS_BADGE_CLASSES.critical,
+    };
+  }
+  if ((hasThreshold && stock <= threshold) || (daysLeft !== null && daysLeft <= horizon)) {
     return {
       key: "high",
       label: "High Priority",
-      cls: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30",
+      cls: STATUS_BADGE_CLASSES.low,
     };
   }
   if (qty > 0) {
     return {
       key: "normal",
       label: "Normal",
-      cls: "bg-teal-500/15 text-teal-600 dark:text-teal-400 border border-teal-500/30",
+      cls: STATUS_BADGE_CLASSES.processing,
     };
   }
   return {
     key: "none",
-    label: "No Action Required",
-    cls: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30",
+    label: "No Reorder Required",
+    cls: STATUS_BADGE_CLASSES.healthy,
   };
 }

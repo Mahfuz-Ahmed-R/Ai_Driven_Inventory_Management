@@ -29,6 +29,9 @@ class StandardField(str, Enum):
     CATEGORY = "category"
     STORE_ID = "store_id"
     CURRENT_STOCK = "current_stock"
+    UNIT_COST = "unit_cost"
+    MIN_STOCK_LEVEL = "min_stock_level"
+    SAFETY_STOCK = "safety_stock"
     UNMAPPED = "unmapped"
 
 
@@ -46,6 +49,9 @@ OPTIONAL_STANDARD_FIELDS = [
     StandardField.CATEGORY.value,
     StandardField.STORE_ID.value,
     StandardField.CURRENT_STOCK.value,
+    StandardField.UNIT_COST.value,
+    StandardField.MIN_STOCK_LEVEL.value,
+    StandardField.SAFETY_STOCK.value,
 ]
 
 

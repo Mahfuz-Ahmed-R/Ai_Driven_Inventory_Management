@@ -13,6 +13,7 @@ urlpatterns = [
     path("jobs/", views.list_jobs, name="list_jobs"),
     path("jobs/bulk-delete/", saas_views.bulk_jobs_delete_view, name="bulk_jobs_delete"),
     path("jobs/<uuid:job_id>/", views.job_detail, name="job_detail"),
+    path("jobs/<uuid:job_id>/stock/", views.update_job_stock, name="update_job_stock"),
     path("jobs/<uuid:job_id>/pdf/", views.download_pdf_report, name="download_pdf_report"),
     path("jobs/<uuid:job_id>/export-csv/", views.export_forecast_csv, name="export_forecast_csv"),
 
