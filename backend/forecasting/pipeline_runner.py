@@ -92,19 +92,21 @@ def execute_analysis_job(
         has_real_stock = bool(meta.get("has_real_stock", False))
         sku_objects = []
         sku_dicts = []
-        for sku_id, f_data in forecasts.items():
+        for series_key, f_data in forecasts.items():
             dt_res = simulate_sku_digital_twin(
                 f_data,
                 lead_time_days=job.lead_time_days,
                 horizon_days=horizon_days,
             )
             stock_val = float(f_data["current_stock"]) if f_data["current_stock"] is not None else 0.0
+            sku_code = f_data.get("sku", series_key)
+            wh_code = f_data.get("warehouse_id", "")
             sku_obj = SKUForecast(
                 job=job,
-                sku=sku_id,
+                sku=sku_code,
                 product_name=f_data["product_name"],
                 category=f_data["category"],
-                store_id=f_data["store_id"],
+                store_id=wh_code or f_data["store_id"],
                 price=f_data["price"],
                 current_stock=stock_val,
                 avg_daily_velocity=f_data["avg_daily_velocity"],
@@ -132,12 +134,13 @@ def execute_analysis_job(
                     "critical_stock_date": dt_res.get("critical_stock_date"),
                     "unit_cost": f_data.get("unit_cost"),
                     "backtest_metrics": f_data.get("backtest_metrics"),
+                    "warehouse_id": wh_code,
                 },
                 sawtooth_payload=dt_res["sawtooth"],
             )
             sku_objects.append(sku_obj)
             sku_dicts.append({
-                "sku": sku_id,
+                "sku": sku_code,
                 "product_name": f_data["product_name"],
                 "category": f_data["category"],
                 "current_stock": stock_val,

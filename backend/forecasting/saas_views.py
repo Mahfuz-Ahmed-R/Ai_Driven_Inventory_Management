@@ -80,8 +80,8 @@ def get_active_workspace_profile(request=None) -> WorkspaceProfile:
 
 def _serialize_saas_state(profile: WorkspaceProfile) -> dict:
     tier_cfg = TIER_CONFIGS.get(profile.plan_tier, TIER_CONFIGS["free"])
-    products_count = Product.objects.count()
-    jobs_count = AnalysisJob.objects.count()
+    products_count = Product.objects.filter(user=profile.user).count() if profile.user else 0
+    jobs_count = AnalysisJob.objects.filter(user=profile.user).count() if profile.user else 0
     events = ReferralEvent.objects.filter(referrer_code=profile.referral_code)
     total_signups = events.count()
     converted = events.filter(status__in=["active", "rewarded"]).count()
@@ -221,7 +221,7 @@ def bulk_products_action_view(request):
     if not isinstance(skus, list) or not skus:
         return Response({"error": "Provide a non-empty list of SKUs."}, status=status.HTTP_400_BAD_REQUEST)
 
-    qs = Product.objects.filter(sku__in=skus)
+    qs = Product.objects.filter(user=request.user, sku__in=skus)
     with transaction.atomic():
         if action == "delete":
             deleted_count, _ = qs.delete()

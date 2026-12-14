@@ -122,7 +122,7 @@ export default function InventoryReportView({ job, searchQuery, darkMode }) {
 
       <DataTable
         data={skus}
-        rowKey="sku"
+        rowKey="id"
         persistKey="inventory_report"
         externalSearch={searchQuery}
         searchPlaceholder="Search SKU or product name..."

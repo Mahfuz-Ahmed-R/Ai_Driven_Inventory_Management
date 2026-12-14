@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .schemas import REQUIRED_STANDARD_FIELDS, StandardField, ValidationIssue, ValidationReport
+from .schemas import (
+    DATASET_REQUIRED_FIELDS,
+    DatasetClassification,
+    REQUIRED_STANDARD_FIELDS,
+    StandardField,
+    ValidationIssue,
+    ValidationReport,
+)
 
 
 class DataValidationService:
@@ -285,6 +292,169 @@ class DataValidationService:
             date_range=date_range,
             num_products=num_products,
             num_days=num_days,
+            issues=issues,
+            recommendations=recommendations,
+        )
+
+    def validate_for_category(
+        self,
+        raw_df: pd.DataFrame,
+        resolved_mapping: dict[str, str],
+        classification: str,
+    ) -> ValidationReport:
+        """Dispatch validation by dataset category while keeping Sales History behavior identical."""
+        if classification == DatasetClassification.SALES_HISTORY.value:
+            return self.validate(raw_df, resolved_mapping)
+
+        issues: list[ValidationIssue] = []
+        recommendations: list[str] = []
+        total_rows = int(len(raw_df))
+        req_fields = DATASET_REQUIRED_FIELDS.get(classification, [])
+        missing_req = [
+            f for f in req_fields
+            if f not in resolved_mapping or resolved_mapping[f] not in raw_df.columns
+        ]
+        if missing_req:
+            issues.append(ValidationIssue(
+                severity="error",
+                category="missing_required_columns",
+                message=f"Required fields for {classification} are not mapped: {', '.join(missing_req)}.",
+                count=len(missing_req),
+            ))
+            return ValidationReport(
+                is_valid=False,
+                can_proceed=False,
+                total_rows=total_rows,
+                valid_rows=0,
+                issues=issues,
+                recommendations=[f"Map all required fields ({', '.join(req_fields)}) before proceeding."],
+            )
+
+        empty_mask = raw_df.isna().all(axis=1)
+        empty_rows_count = int(empty_mask.sum())
+        if empty_rows_count > 0:
+            issues.append(ValidationIssue(
+                severity="warning",
+                category="empty_rows",
+                message=f"Found {empty_rows_count} completely empty row(s).",
+                count=empty_rows_count,
+            ))
+
+        missing_values_summary: dict[str, int] = {}
+        for target_field, src_col in resolved_mapping.items():
+            if src_col in raw_df.columns:
+                null_cnt = int(raw_df[src_col].isna().sum())
+                if null_cnt > 0:
+                    missing_values_summary[f"{target_field} ({src_col})"] = null_cnt
+
+        valid_mask = ~empty_mask
+        for rf in req_fields:
+            col = resolved_mapping[rf]
+            if rf in (StandardField.DATE.value, StandardField.ORDER_DATE.value):
+                parsed = pd.to_datetime(raw_df[col], errors="coerce")
+                bad = (~empty_mask) & parsed.isna()
+                if bad.any():
+                    issues.append(ValidationIssue(
+                        severity="warning" if bad.sum() < (total_rows - empty_rows_count) else "error",
+                        category="invalid_dates",
+                        message=f"{int(bad.sum())} row(s) have invalid dates in '{col}'.",
+                        count=int(bad.sum()),
+                    ))
+                valid_mask &= parsed.notna()
+            else:
+                s = raw_df[col].astype(str).str.strip()
+                bad = (~empty_mask) & (raw_df[col].isna() | (s == "") | (s.str.lower() == "nan"))
+                if bad.any():
+                    issues.append(ValidationIssue(
+                        severity="warning" if bad.sum() < (total_rows - empty_rows_count) else "error",
+                        category=f"missing_{rf}",
+                        message=f"{int(bad.sum())} row(s) are missing '{rf}' in '{col}'.",
+                        count=int(bad.sum()),
+                    ))
+                valid_mask &= ~bad
+
+        valid_rows = int(valid_mask.sum())
+        invalid_records_count = max(0, (total_rows - empty_rows_count) - valid_rows)
+        duplicate_records_count = 0
+        num_products = 0
+        num_days = 0
+        date_range: dict[str, str] = {}
+        dataset_subtype = ""
+
+        pid_col = resolved_mapping.get(StandardField.PRODUCT_ID.value)
+        if pid_col and pid_col in raw_df.columns:
+            num_products = int(raw_df.loc[valid_mask, pid_col].astype(str).str.strip().nunique())
+
+        if classification == DatasetClassification.PRODUCT_CATALOG.value and pid_col:
+            dup_cnt = int(raw_df.loc[valid_mask, pid_col].astype(str).str.strip().duplicated().sum())
+            duplicate_records_count = dup_cnt
+            if dup_cnt > 0:
+                issues.append(ValidationIssue(
+                    severity="warning",
+                    category="duplicate_product_ids",
+                    message=f"Found {dup_cnt} duplicate product_id row(s); latest row per product_id will be used on upsert.",
+                    count=dup_cnt,
+                ))
+
+        if classification == DatasetClassification.INVENTORY_HISTORY.value:
+            has_snap = any(
+                f in resolved_mapping
+                for f in (StandardField.OPENING_STOCK.value, StandardField.CLOSING_STOCK.value, StandardField.AVAILABLE_STOCK.value)
+            )
+            has_mov = StandardField.STOCK_ADJUSTMENT.value in resolved_mapping
+            dataset_subtype = "snapshot_and_movement" if (has_snap and has_mov) else ("movement" if has_mov else "snapshot")
+            if not has_snap and not has_mov:
+                issues.append(ValidationIssue(
+                    severity="warning",
+                    category="missing_stock_columns",
+                    message="No stock snapshot (opening/closing/available) or movement (stock_adjustment) column mapped.",
+                    count=0,
+                ))
+            date_col = resolved_mapping.get(StandardField.DATE.value)
+            if date_col and valid_rows > 0:
+                dts = pd.to_datetime(raw_df.loc[valid_mask, date_col], errors="coerce").dropna()
+                if not dts.empty:
+                    date_range = {"start": dts.min().strftime("%Y-%m-%d"), "end": dts.max().strftime("%Y-%m-%d")}
+                    num_days = int((dts.max() - dts.min()).days + 1)
+
+        if classification == DatasetClassification.PURCHASE_ORDERS.value:
+            for qf in (StandardField.ORDERED_QUANTITY.value, StandardField.RECEIVED_QUANTITY.value):
+                qc = resolved_mapping.get(qf)
+                if qc and qc in raw_df.columns:
+                    parsed_q = pd.to_numeric(raw_df.loc[valid_mask, qc], errors="coerce")
+                    neg = parsed_q.notna() & (parsed_q < 0)
+                    if neg.any():
+                        issues.append(ValidationIssue(
+                            severity="warning",
+                            category="negative_quantities",
+                            message=f"{int(neg.sum())} row(s) have negative {qf}.",
+                            count=int(neg.sum()),
+                        ))
+            od_col = resolved_mapping.get(StandardField.ORDER_DATE.value)
+            if od_col and od_col in raw_df.columns and valid_rows > 0:
+                dts = pd.to_datetime(raw_df.loc[valid_mask, od_col], errors="coerce").dropna()
+                if not dts.empty:
+                    date_range = {"start": dts.min().strftime("%Y-%m-%d"), "end": dts.max().strftime("%Y-%m-%d")}
+                    num_days = int((dts.max() - dts.min()).days + 1)
+
+        has_blocking_errors = any(i.severity == "error" for i in issues)
+        can_proceed = (not has_blocking_errors) and valid_rows > 0
+        if can_proceed and not recommendations:
+            recommendations.append(f"{classification} passed structural validation ({valid_rows} valid rows) and is ready to integrate.")
+
+        return ValidationReport(
+            is_valid=not has_blocking_errors,
+            can_proceed=can_proceed,
+            total_rows=total_rows,
+            valid_rows=valid_rows,
+            invalid_records_count=invalid_records_count,
+            empty_rows_count=empty_rows_count,
+            duplicate_records_count=duplicate_records_count,
+            missing_values_summary=missing_values_summary,
+            date_range=date_range,
+            num_products=num_products,
+            num_days=num_days,
+            dataset_subtype=dataset_subtype,
             issues=issues,
             recommendations=recommendations,
         )

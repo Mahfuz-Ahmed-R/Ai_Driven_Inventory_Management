@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import logging
 import os
@@ -60,10 +61,12 @@ class CSVUploadService:
         metadata = self.extract_compact_profile(working_df)
         if wide_info:
             metadata["wide_format"] = wide_info
+        checksum = hashlib.sha256(file_bytes).hexdigest()
         return {
             "raw_file_path": str(raw_path),
             "safe_filename": safe_name,
             "file_size_bytes": len(file_bytes),
+            "file_checksum": checksum,
             "raw_df": working_df,
             "profile": metadata,
         }

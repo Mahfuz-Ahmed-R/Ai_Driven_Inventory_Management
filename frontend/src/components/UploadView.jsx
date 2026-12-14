@@ -30,21 +30,87 @@ const PIPELINE_STEPS = [
   { step: 5, title: "Executive Summary", desc: "Writing your actionable inventory insights" },
 ];
 
-const STANDARD_FIELDS = [
-  { key: "date", label: "Date / Transaction Date", required: true },
-  { key: "product_id", label: "Product ID / SKU", required: true },
-  { key: "quantity", label: "Quantity Sold / Units", required: true },
-  { key: "product_name", label: "Product Name", required: false },
-  { key: "selling_price", label: "Selling Price", required: false },
-  { key: "revenue", label: "Revenue", required: false },
-  { key: "discount", label: "Discount", required: false },
-  { key: "category", label: "Category", required: false },
-  { key: "store_id", label: "Store ID", required: false },
-  { key: "current_stock", label: "Current Stock (Optional)", required: false },
-  { key: "unit_cost", label: "Unit Cost (Optional)", required: false },
-  { key: "min_stock_level", label: "Minimum Stock Level (Optional)", required: false },
-  { key: "safety_stock", label: "Safety Stock (Optional)", required: false },
-];
+const FIELD_DEFINITIONS_BY_TYPE = {
+  "Sales History": [
+    { key: "date", label: "Date / Transaction Date", required: true },
+    { key: "product_id", label: "Product ID / SKU", required: true },
+    { key: "quantity", label: "Quantity Sold / Units", required: true },
+    { key: "transaction_id", label: "Transaction ID", required: false },
+    { key: "product_name", label: "Product Name", required: false },
+    { key: "selling_price", label: "Selling Price", required: false },
+    { key: "revenue", label: "Revenue", required: false },
+    { key: "discount", label: "Discount", required: false },
+    { key: "category", label: "Category", required: false },
+    { key: "warehouse_id", label: "Warehouse ID", required: false },
+    { key: "store_id", label: "Store ID", required: false },
+    { key: "current_stock", label: "Current Stock", required: false },
+    { key: "unit_cost", label: "Unit Cost", required: false },
+    { key: "min_stock_level", label: "Minimum Stock Level", required: false },
+    { key: "safety_stock", label: "Safety Stock", required: false },
+  ],
+  "Product Catalog": [
+    { key: "product_id", label: "Product ID / SKU", required: true },
+    { key: "product_name", label: "Product Name", required: false },
+    { key: "category", label: "Category", required: false },
+    { key: "brand", label: "Brand", required: false },
+    { key: "description", label: "Description", required: false },
+    { key: "unit_cost", label: "Unit Cost", required: false },
+    { key: "selling_price", label: "Selling Price", required: false },
+    { key: "unit_of_measure", label: "Unit of Measure", required: false },
+    { key: "barcode", label: "Barcode", required: false },
+    { key: "active_status", label: "Active Status", required: false },
+  ],
+  "Inventory History": [
+    { key: "date", label: "Snapshot / Movement Date", required: true },
+    { key: "product_id", label: "Product ID / SKU", required: true },
+    { key: "warehouse_id", label: "Warehouse ID", required: false },
+    { key: "opening_stock", label: "Opening Stock", required: false },
+    { key: "closing_stock", label: "Closing Stock", required: false },
+    { key: "available_stock", label: "Available Stock", required: false },
+    { key: "reserved_stock", label: "Reserved Stock", required: false },
+    { key: "damaged_stock", label: "Damaged Stock", required: false },
+    { key: "stock_adjustment", label: "Stock Adjustment", required: false },
+    { key: "min_stock_level", label: "Minimum Stock Level", required: false },
+    { key: "safety_stock", label: "Safety Stock", required: false },
+  ],
+  "Supplier Information": [
+    { key: "supplier_id", label: "Supplier ID", required: true },
+    { key: "supplier_name", label: "Supplier Name", required: false },
+    { key: "supplier_contact", label: "Contact Person", required: false },
+    { key: "supplier_email", label: "Email", required: false },
+    { key: "supplier_phone", label: "Phone", required: false },
+    { key: "address", label: "Address", required: false },
+    { key: "product_id", label: "Product ID / SKU", required: false },
+    { key: "unit_cost", label: "Unit Cost", required: false },
+    { key: "stated_lead_time", label: "Stated Lead Time (Days)", required: false },
+    { key: "minimum_order_quantity", label: "Minimum Order Qty (MOQ)", required: false },
+    { key: "order_multiple", label: "Order Multiple", required: false },
+    { key: "payment_terms", label: "Payment Terms", required: false },
+  ],
+  "Purchase Orders": [
+    { key: "purchase_order_id", label: "Purchase Order ID", required: true },
+    { key: "supplier_id", label: "Supplier ID", required: true },
+    { key: "product_id", label: "Product ID / SKU", required: true },
+    { key: "warehouse_id", label: "Warehouse ID", required: false },
+    { key: "order_date", label: "Order Date", required: false },
+    { key: "promised_delivery_date", label: "Promised Delivery Date", required: false },
+    { key: "ordered_quantity", label: "Ordered Quantity", required: false },
+    { key: "received_quantity", label: "Received Quantity", required: false },
+    { key: "actual_delivery_date", label: "Actual Delivery Date", required: false },
+    { key: "purchase_order_status", label: "PO Status", required: false },
+    { key: "unit_cost", label: "Unit Cost", required: false },
+  ],
+  "Marketing Data": [
+    { key: "campaign_id", label: "Campaign ID", required: true },
+    { key: "product_id", label: "Product ID / SKU", required: true },
+    { key: "start_date", label: "Start Date", required: false },
+    { key: "end_date", label: "End Date", required: false },
+    { key: "discount", label: "Discount", required: false },
+    { key: "promotion_type", label: "Promotion Type", required: false },
+  ],
+};
+
+const DATASET_TYPES = Object.keys(FIELD_DEFINITIONS_BY_TYPE);
 
 const MAX_FILE_BYTES = 200 * 1024 * 1024;
 
@@ -86,6 +152,13 @@ export default function UploadView({
 
   const [inspection, setInspection] = useState(null);
   const [editableMapping, setEditableMapping] = useState({});
+  const [selectedClassification, setSelectedClassification] = useState("Sales History");
+  const [updateStrategy, setUpdateStrategy] = useState("replace");
+  const [batchQueue, setBatchQueue] = useState([]);
+  const [activeSubTab, setActiveSubTab] = useState("uploads");
+  const [relationships, setRelationships] = useState(null);
+  const [uploadHistory, setUploadHistory] = useState([]);
+  const [integrationBanner, setIntegrationBanner] = useState("");
   const [previewTab, setPreviewTab] = useState("standardized");
   const [datasets, setDatasets] = useState([]);
   const [datasetsLoading, setDatasetsLoading] = useState(true);
@@ -93,8 +166,14 @@ export default function UploadView({
   const loadDatasets = async () => {
     setDatasetsLoading(true);
     try {
-      const list = await apiRequest("/api/ingestion/datasets/", { retries: 1 });
+      const [list, rel, hist] = await Promise.all([
+        apiRequest("/api/ingestion/datasets/", { retries: 1 }),
+        apiRequest("/api/ingestion/relationships/", { retries: 1 }).catch(() => null),
+        apiRequest("/api/ingestion/history/", { retries: 1 }).catch(() => []),
+      ]);
       setDatasets(Array.isArray(list) ? list : []);
+      if (rel) setRelationships(rel);
+      setUploadHistory(Array.isArray(hist) ? hist : []);
     } catch {
       // ignore if offline
     } finally {
@@ -111,6 +190,11 @@ export default function UploadView({
       const detail = await apiRequest(`/api/ingestion/${datasetId}/`);
       setInspection(detail);
       setEditableMapping(detail.column_mapping || {});
+      setSelectedClassification(
+        DATASET_TYPES.includes(detail.classification) ? detail.classification : "Sales History"
+      );
+      setUpdateStrategy(detail.update_strategy || "replace");
+      setActiveSubTab("uploads");
       setPreviewTab(detail.standardized_preview?.length ? "standardized" : "raw");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
@@ -118,36 +202,87 @@ export default function UploadView({
     }
   };
 
-  const handleDeleteDataset = async (datasetId) => {
+  const handleDeleteDataset = async (datasetId, force = false) => {
     try {
-      await apiRequest(`/api/ingestion/${datasetId}/`, { method: "DELETE" });
+      const suffix = force ? "?force=true" : "";
+      await apiRequest(`/api/ingestion/${datasetId}/${suffix}`, { method: "DELETE" });
       setDatasets((prev) => prev.filter((d) => d.dataset_id !== datasetId));
       if (inspection?.dataset_id === datasetId) {
         setInspection(null);
       }
+      loadDatasets();
     } catch (err) {
+      if (err?.status === 409 || String(err.message || "").includes("AnalysisJob")) {
+        if (window.confirm("This dataset powers an existing Forecast Job. Delete the dataset link anyway?")) {
+          await handleDeleteDataset(datasetId, true);
+        }
+        return;
+      }
       setUploadError(err.message || "Failed to delete dataset.");
     }
   };
 
-  const handleFileSelected = (selected) => {
-    if (!selected) return;
+  const handleFilesSelected = async (fileList) => {
+    const selectedFiles = Array.from(fileList || []).filter(Boolean);
+    if (selectedFiles.length === 0) return;
     if (!isOnboardingCompleted) {
       setUploadError("Please complete workspace onboarding setup before uploading a CSV.");
       return;
     }
     setUploadError("");
-    if (!selected.name.toLowerCase().endsWith(".csv")) {
-      setUploadError("Unsupported file format. Please select a .csv file.");
+    setIntegrationBanner("");
+    for (const f of selectedFiles) {
+      if (!f.name.toLowerCase().endsWith(".csv")) {
+        setUploadError(`Unsupported file format (${f.name}). Only .csv files are accepted.`);
+        return;
+      }
+      if (f.size > MAX_FILE_BYTES) {
+        setUploadError(`${f.name} exceeds the 200 MB upload limit.`);
+        return;
+      }
+    }
+    setFile(selectedFiles[0]);
+    if (selectedFiles.length === 1) {
+      setBatchQueue([]);
+      inspectFile(selectedFiles[0]);
       return;
     }
-    if (selected.size > MAX_FILE_BYTES) {
-      setUploadError("File exceeds the 200 MB upload limit.");
-      return;
+    setUploading(true);
+    setUploadProgress(25);
+    try {
+      const form = new FormData();
+      selectedFiles.forEach((f) => form.append("files", f));
+      form.append("company_name", companyName);
+      form.append("update_strategy", updateStrategy);
+      const data = await apiRequest("/api/ingestion/batch-upload/", {
+        method: "POST",
+        body: form,
+        timeoutMs: 120000,
+      });
+      const list = data.datasets || [];
+      setBatchQueue(list);
+      if (list.length > 0) {
+        const first = list[0];
+        setInspection(first);
+        setEditableMapping(first.column_mapping || {});
+        setSelectedClassification(
+          DATASET_TYPES.includes(first.classification) ? first.classification : "Sales History"
+        );
+        setPreviewTab(first.standardized_preview?.length ? "standardized" : "raw");
+      }
+      if (data.errors?.length) {
+        setUploadError(data.errors.map((e) => `${e.filename}: ${e.error}`).join("; "));
+      }
+      loadDatasets();
+    } catch (err) {
+      setUploadError(err.message || "Batch upload failed.");
+    } finally {
+      setUploading(false);
+      setUploadProgress(100);
     }
-    setFile(selected);
-    inspectFile(selected);
   };
+
+  const handleFileSelected = (selected) => handleFilesSelected(selected ? [selected] : []);
 
   const inspectFile = (selectedFile) => {
     setUploading(true);
@@ -204,7 +339,11 @@ export default function UploadView({
         if (xhr.status >= 200 && xhr.status < 300) {
           setInspection(data);
           setEditableMapping(data.column_mapping || {});
+          setSelectedClassification(
+            DATASET_TYPES.includes(data.classification) ? data.classification : "Sales History"
+          );
           setPreviewTab(data.standardized_preview?.length ? "standardized" : "raw");
+          loadDatasets();
         } else {
           setUploadError(data.error || "Failed to inspect CSV file.");
         }
@@ -241,11 +380,16 @@ export default function UploadView({
     try {
       const data = await apiRequest(`/api/ingestion/${inspection.dataset_id}/validate/`, {
         method: "POST",
-        body: { column_mapping: editableMapping },
+        body: {
+          column_mapping: editableMapping,
+          classification: selectedClassification,
+          update_strategy: updateStrategy,
+        },
       });
       setInspection(data);
       setEditableMapping(data.column_mapping || {});
       if (data.standardized_preview?.length) setPreviewTab("standardized");
+      loadDatasets();
     } catch (err) {
       setUploadError(err.message);
     } finally {
@@ -257,6 +401,7 @@ export default function UploadView({
     if (!inspection?.dataset_id) return;
     setConfirming(true);
     setUploadError("");
+    setIntegrationBanner("");
     try {
       const data = await apiRequest(`/api/ingestion/${inspection.dataset_id}/confirm/`, {
         method: "POST",
@@ -264,12 +409,98 @@ export default function UploadView({
           company_name: companyName,
           lead_time_days: leadTimeDays,
           column_mapping: editableMapping,
+          update_strategy: updateStrategy,
         },
         timeoutMs: 60000,
       });
-      onUploadSuccess(data.job_id);
+      await loadDatasets();
+      if (data.job_id) {
+        onUploadSuccess(data.job_id);
+      } else {
+        const ins = data.ingestion_counts || {};
+        setIntegrationBanner(
+          `Integrated ${data.classification} (${ins.inserted || 0} inserted, ${ins.updated || 0} updated).`
+        );
+      }
     } catch (err) {
       setUploadError(err.message);
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  const handleConfirmById = async (dsItem) => {
+    if (!dsItem?.dataset_id) return;
+    setConfirming(true);
+    setUploadError("");
+    setIntegrationBanner("");
+    try {
+      const data = await apiRequest(`/api/ingestion/${dsItem.dataset_id}/confirm/`, {
+        method: "POST",
+        body: {
+          company_name: companyName,
+          lead_time_days: leadTimeDays,
+          update_strategy: updateStrategy,
+        },
+        timeoutMs: 60000,
+      });
+      await loadDatasets();
+      if (data.job_id) {
+        onUploadSuccess(data.job_id);
+      } else {
+        const ins = data.ingestion_counts || {};
+        setIntegrationBanner(
+          `Integrated ${data.classification} (${ins.inserted || 0} inserted, ${ins.updated || 0} updated).`
+        );
+      }
+    } catch (err) {
+      setUploadError(err.message);
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  const handleConfirmAllReady = async (list) => {
+    const ready = (list || []).filter(
+      (d) => d.status === "validated" && d.classification_result?.accepted !== false && d.validation_report?.can_proceed !== false
+    );
+    if (ready.length === 0) return;
+    // Integrate non-Sales datasets first, then launch Sales History forecast last
+    const ordered = [
+      ...ready.filter((d) => d.classification !== "Sales History"),
+      ...ready.filter((d) => d.classification === "Sales History"),
+    ];
+    setConfirming(true);
+    setUploadError("");
+    setIntegrationBanner("");
+    let integratedCount = 0;
+    let lastJobId = null;
+    try {
+      for (const item of ordered) {
+        const data = await apiRequest(`/api/ingestion/${item.dataset_id}/confirm/`, {
+          method: "POST",
+          body: {
+            company_name: companyName,
+            lead_time_days: leadTimeDays,
+            update_strategy: updateStrategy,
+          },
+          timeoutMs: 60000,
+        });
+        if (data.job_id) {
+          lastJobId = data.job_id;
+        } else {
+          integratedCount += 1;
+        }
+      }
+      await loadDatasets();
+      if (integratedCount > 0) {
+        setIntegrationBanner(`Integrated ${integratedCount} dataset(s) into your workspace.`);
+      }
+      if (lastJobId) {
+        onUploadSuccess(lastJobId);
+      }
+    } catch (err) {
+      setUploadError(err.message || "Failed while confirming datasets.");
     } finally {
       setConfirming(false);
     }
@@ -300,14 +531,172 @@ export default function UploadView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-zinc-950 dark:text-white">
-            Upload Sales Data
+            Data Management &amp; Multi-CSV Integration
           </h1>
           <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Upload any sales CSV file — we automatically recognize your columns, check data quality, and generate inventory plan.
+            Upload Sales History, Product Catalog, Inventory History, Supplier Information, Purchase Orders, or Marketing CSVs.
           </p>
+        </div>
+        <div className="flex flex-wrap gap-1.5 bg-zinc-100 dark:bg-[#161922] p-1 rounded-[8px] border border-zinc-200 dark:border-slate-700/70">
+          {[
+            { id: "uploads", label: "Dataset Uploads" },
+            { id: "connections", label: "Dataset Connections" },
+            { id: "quality", label: "Data Quality" },
+            { id: "history", label: "Upload History" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveSubTab(tab.id)}
+              className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold transition cursor-pointer ${
+                activeSubTab === tab.id
+                  ? "bg-white dark:bg-[#1E222D] text-[#0F766E] dark:text-[#14B8A6] shadow-xs"
+                  : "text-zinc-600 dark:text-slate-400 hover:text-zinc-900 dark:hover:text-white"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
+      {integrationBanner && (
+        <div className="flex items-center gap-2 p-3 rounded-[8px] bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-semibold">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{integrationBanner}</span>
+        </div>
+      )}
+
+      {activeSubTab === "connections" && (
+        <div className="bg-white dark:bg-[#1E222D] rounded-[8px] border border-zinc-200 dark:border-slate-700/70 p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-zinc-900 dark:text-white">Dataset Relationship Engine</h2>
+              <p className="text-xs text-zinc-500 dark:text-slate-400">
+                Cross-dataset referential integrity across products, warehouses, suppliers, and purchase orders
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-[#0F766E]/15 text-[#0F766E] dark:text-[#14B8A6]">
+              Health: {relationships?.summary?.health_score ?? 100}%
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            {[
+              ["Active Datasets", relationships?.summary?.active_dataset_count ?? 0],
+              ["Catalog Products", relationships?.summary?.products_count ?? 0],
+              ["Suppliers / Links", `${relationships?.summary?.suppliers_count ?? 0} / ${relationships?.summary?.supplier_product_links ?? 0}`],
+              ["Purchase Orders", relationships?.summary?.purchase_orders_count ?? 0],
+            ].map(([lbl, val]) => (
+              <div key={lbl} className="p-3 rounded-[8px] bg-zinc-50 dark:bg-[#161922] border border-zinc-200/70 dark:border-slate-800">
+                <div className="text-[11px] text-zinc-500 dark:text-slate-400">{lbl}</div>
+                <div className="text-base font-bold text-zinc-950 dark:text-white mt-0.5 tabular-nums">{val}</div>
+              </div>
+            ))}
+          </div>
+          {(relationships?.connections || []).length > 0 && (
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-zinc-700 dark:text-slate-300">Established Links</div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                {relationships.connections.map((c, idx) => (
+                  <div key={idx} className="p-3 rounded-[8px] bg-zinc-50 dark:bg-[#161922] border border-zinc-200/70 dark:border-slate-800 flex items-center justify-between">
+                    <div>
+                      <span className="font-semibold">{c.from}</span> → <span className="font-semibold">{c.to}</span>
+                      <div className="text-[11px] text-zinc-500">Key: <code>{c.join_key}</code></div>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{c.matched_count} matched</span>
+                      {c.unmatched_count > 0 && (
+                        <div className="text-amber-600 dark:text-amber-400 text-[11px]">{c.unmatched_count} unmatched</div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {(relationships?.issues || []).length > 0 ? (
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-amber-600 dark:text-amber-400">Referential Integrity Warnings</div>
+              {relationships.issues.map((iss, idx) => (
+                <div key={idx} className="p-2.5 rounded-[8px] bg-amber-500/10 border border-amber-500/25 text-xs text-amber-800 dark:text-amber-300">
+                  <span className="font-semibold">{iss.message}</span>
+                  {iss.samples?.length > 0 && (
+                    <span className="ml-2 font-mono text-[11px] opacity-80">[{iss.samples.join(", ")}]</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-xs text-zinc-500 dark:text-slate-400">
+              No referential integrity conflicts detected across active datasets.
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeSubTab === "quality" && (
+        <div className="bg-white dark:bg-[#1E222D] rounded-[8px] border border-zinc-200 dark:border-slate-700/70 p-5 space-y-3">
+          <h2 className="text-sm font-bold text-zinc-900 dark:text-white">Data Quality Overview</h2>
+          {datasets.length === 0 ? (
+            <div className="text-xs text-zinc-500">Upload datasets to inspect quality metrics.</div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {datasets.map((ds) => (
+                <div key={ds.dataset_id} className="p-3.5 rounded-[8px] bg-zinc-50 dark:bg-[#161922] border border-zinc-200/70 dark:border-slate-800 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-zinc-900 dark:text-white">{ds.filename}</span>
+                    <span className="font-bold text-[#0F766E] dark:text-[#14B8A6]">{ds.quality_score != null ? `${ds.quality_score}%` : "—"}</span>
+                  </div>
+                  <div className="text-[11px] text-zinc-500">{ds.classification} • v{ds.version || 1} • {ds.record_count} valid rows</div>
+                  {(ds.validation_report?.issues || []).slice(0, 2).map((iss, i) => (
+                    <div key={i} className="text-[11px] text-amber-600 dark:text-amber-400">• {iss.message}</div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeSubTab === "history" && (
+        <div className="bg-white dark:bg-[#1E222D] rounded-[8px] border border-zinc-200 dark:border-slate-700/70 p-5 space-y-3">
+          <h2 className="text-sm font-bold text-zinc-900 dark:text-white">Dataset Upload &amp; Version History</h2>
+          {uploadHistory.length === 0 ? (
+            <div className="text-xs text-zinc-500">No confirmed dataset versions yet.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-zinc-200 dark:border-slate-700 text-[11px] uppercase text-zinc-500">
+                    <th className="py-2 pr-3">Filename</th>
+                    <th className="py-2 pr-3">Type</th>
+                    <th className="py-2 pr-3">Version</th>
+                    <th className="py-2 pr-3">Strategy</th>
+                    <th className="py-2 pr-3 text-right">Records</th>
+                    <th className="py-2 pr-3">Checksum</th>
+                    <th className="py-2">Timestamp</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-slate-800">
+                  {uploadHistory.map((h) => (
+                    <tr key={h.id}>
+                      <td className="py-2 pr-3 font-semibold">{h.filename}</td>
+                      <td className="py-2 pr-3">{h.classification}</td>
+                      <td className="py-2 pr-3">v{h.version}</td>
+                      <td className="py-2 pr-3 capitalize">{h.update_strategy}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums">{h.record_count}</td>
+                      <td className="py-2 pr-3 font-mono text-[11px] text-zinc-500">{(h.file_checksum || "").slice(0, 10) || "—"}</td>
+                      <td className="py-2 text-zinc-500">{new Date(h.created_at).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeSubTab === "uploads" && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Upload, Classification, Mapping, Validation, Preview */}
         <div className="lg:col-span-7 space-y-5">
@@ -385,8 +774,7 @@ export default function UploadView({
                   onDrop={(e) => {
                     e.preventDefault();
                     setIsDragging(false);
-                    const dropped = e.dataTransfer.files?.[0];
-                    handleFileSelected(dropped);
+                    handleFilesSelected(e.dataTransfer.files);
                   }}
                   onClick={() => fileInputRef.current?.click()}
                   className={`flex flex-col items-center justify-center border-2 border-dashed rounded-[8px] p-6 cursor-pointer transition ${isDragging
@@ -402,20 +790,18 @@ export default function UploadView({
                     )}
                   </div>
                   <div className="text-sm font-semibold text-zinc-900 dark:text-white text-center break-all">
-                    {file ? file.name : "Drag & drop your sales CSV here, or click to browse"}
+                    {file ? file.name : "Drag & drop one or multiple CSVs here, or click to browse"}
                   </div>
                   <div className="text-xs text-zinc-500 dark:text-slate-400 mt-1 text-center">
-                    Any column names supported (e.g. <code className="bg-zinc-200 dark:bg-slate-800 px-1 rounded">trans_dt</code>,{" "}
-                    <code className="bg-zinc-200 dark:bg-slate-800 px-1 rounded">sku</code>,{" "}
-                    <code className="bg-zinc-200 dark:bg-slate-800 px-1 rounded">qty</code>,{" "}
-                    <code className="bg-zinc-200 dark:bg-slate-800 px-1 rounded">unit_price</code>) · Max 200 MB
+                    Supports Sales, Product Catalog, Inventory, Suppliers, Purchase Orders &amp; Marketing CSVs · Max 200 MB
                   </div>
                   <input
                     ref={fileInputRef}
                     type="file"
                     accept=".csv"
+                    multiple
                     className="hidden"
-                    onChange={(e) => handleFileSelected(e.target.files?.[0])}
+                    onChange={(e) => handleFilesSelected(e.target.files)}
                   />
                 </div>
               </>
@@ -476,31 +862,97 @@ export default function UploadView({
             </div>
           )}
 
-          {/* Column Mapping Editor */}
-          {inspection && (
-            <div className="bg-white dark:bg-[#1E222D] rounded-[8px] border border-zinc-200 dark:border-slate-700/70 p-4 sm:p-5 space-y-4">
+          {batchQueue.length > 1 && (
+            <div className="bg-white dark:bg-[#1E222D] rounded-[8px] border border-zinc-200 dark:border-slate-700/70 p-4 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-bold text-zinc-900 dark:text-white">
-                    Column Mapping
-                  </h2>
-                  <p className="text-xs text-zinc-500 dark:text-slate-400">
-                    Confirm or adjust which columns in your file correspond to each sales field.
-                  </p>
+                <div className="text-xs font-bold text-zinc-900 dark:text-white">
+                  Batch Uploaded Files ({batchQueue.length}) — Click one to review or confirm all
                 </div>
                 <button
                   type="button"
-                  onClick={handleRevalidate}
-                  disabled={revalidating}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-zinc-100 dark:bg-slate-800 hover:bg-[#0F766E] hover:text-white text-xs font-semibold transition cursor-pointer disabled:opacity-60"
+                  disabled={confirming}
+                  onClick={() => handleConfirmAllReady(batchQueue)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#0F766E] hover:bg-[#0E9384] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${revalidating ? "animate-spin" : ""}`} />
-                  {revalidating ? "Validating..." : "Re-Validate Mapping"}
+                  {confirming ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                  Confirm &amp; Integrate All Ready
                 </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {batchQueue.map((item) => (
+                  <button
+                    key={item.dataset_id}
+                    type="button"
+                    onClick={() => {
+                      setInspection(item);
+                      setEditableMapping(item.column_mapping || {});
+                      setSelectedClassification(
+                        DATASET_TYPES.includes(item.classification) ? item.classification : "Sales History"
+                      );
+                    }}
+                    className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold border cursor-pointer ${
+                      inspection?.dataset_id === item.dataset_id
+                        ? "bg-[#0F766E] text-white border-[#0F766E]"
+                        : "bg-zinc-50 dark:bg-[#161922] text-zinc-700 dark:text-slate-300 border-zinc-200 dark:border-slate-700"
+                    }`}
+                  >
+                    {item.filename} ({item.classification})
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Column Mapping Editor */}
+          {inspection && (
+            <div className="bg-white dark:bg-[#1E222D] rounded-[8px] border border-zinc-200 dark:border-slate-700/70 p-4 sm:p-5 space-y-4">
+              {inspection.duplicate_detected && (
+                <div className="p-2.5 rounded-[8px] bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-medium">
+                  Duplicate file checksum detected (matches an earlier upload). Choose <strong>Replace</strong> or <strong>Upsert</strong> below to avoid double-counting.
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-zinc-900 dark:text-white">
+                    Column Mapping &amp; Update Strategy
+                  </h2>
+                  <p className="text-xs text-zinc-500 dark:text-slate-400">
+                    Confirm dataset type, update strategy, and column mappings.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={selectedClassification}
+                    onChange={(e) => setSelectedClassification(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs bg-zinc-50 dark:bg-[#161922] border border-zinc-200 dark:border-slate-700 rounded-[6px]"
+                  >
+                    {DATASET_TYPES.map((t) => (
+                      <option key={t} value={t}>{t}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={updateStrategy}
+                    onChange={(e) => setUpdateStrategy(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs bg-zinc-50 dark:bg-[#161922] border border-zinc-200 dark:border-slate-700 rounded-[6px]"
+                  >
+                    <option value="replace">Replace Existing</option>
+                    <option value="upsert">Upsert Records</option>
+                    <option value="append">Append Version</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleRevalidate}
+                    disabled={revalidating}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-zinc-100 dark:bg-slate-800 hover:bg-[#0F766E] hover:text-white text-xs font-semibold transition cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${revalidating ? "animate-spin" : ""}`} />
+                    {revalidating ? "Validating..." : "Re-Validate Mapping"}
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {STANDARD_FIELDS.map((field) => {
+                {(FIELD_DEFINITIONS_BY_TYPE[selectedClassification] || FIELD_DEFINITIONS_BY_TYPE["Sales History"]).map((field) => {
                   const selectedCol = editableMapping[field.key] || "";
                   const meta = mappingDetails[field.key];
                   const conf = meta?.confidence;
@@ -771,6 +1223,7 @@ export default function UploadView({
           )}
         </div>
       </div>
+      )}
 
       {/* Uploaded Datasets Management Table */}
       <div className="bg-white dark:bg-[#1E222D] rounded-[8px] border border-zinc-200 dark:border-slate-700/70 p-4 sm:p-6 space-y-4">
@@ -784,9 +1237,22 @@ export default function UploadView({
               </p>
             </div>
           </div>
-          <span className="text-[11px] text-zinc-500 dark:text-slate-400">
-            {datasets.length} dataset{datasets.length === 1 ? "" : "s"}
-          </span>
+          <div className="flex items-center gap-2">
+            {datasets.some((d) => d.status === "validated") && (
+              <button
+                type="button"
+                disabled={confirming}
+                onClick={() => handleConfirmAllReady(datasets)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#0F766E] hover:bg-[#0E9384] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                {confirming ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                Confirm All Validated ({datasets.filter((d) => d.status === "validated").length})
+              </button>
+            )}
+            <span className="text-[11px] text-zinc-500 dark:text-slate-400">
+              {datasets.length} dataset{datasets.length === 1 ? "" : "s"}
+            </span>
+          </div>
         </div>
 
         {datasetsLoading ? (
@@ -871,6 +1337,16 @@ export default function UploadView({
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </button>
+                          {ds.status === "validated" && (
+                            <button
+                              type="button"
+                              disabled={confirming}
+                              onClick={() => handleConfirmById(ds)}
+                              className="px-2 py-1 rounded bg-[#0F766E]/15 text-[#0F766E] dark:text-[#14B8A6] text-[11px] font-semibold hover:bg-[#0F766E]/25 cursor-pointer disabled:opacity-60"
+                            >
+                              Confirm
+                            </button>
+                          )}
                           {ds.analysis_job_id && ds.analysis_job_status === "completed" && onSelectJob && (
                             <button
                               type="button"

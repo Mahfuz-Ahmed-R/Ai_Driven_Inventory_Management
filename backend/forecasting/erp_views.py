@@ -41,9 +41,14 @@ def _serialize_product(p: Product) -> dict:
     }
 
 
-def _serialize_bootstrap() -> dict:
+def _serialize_bootstrap(user=None) -> dict:
+    prod_qs = Product.objects.filter(user=user) if user else Product.objects.none()
+    wh_qs = Warehouse.objects.filter(user=user) if user else Warehouse.objects.none()
+    sup_qs = Supplier.objects.filter(user=user) if user else Supplier.objects.none()
+    tr_qs = StockTransfer.objects.filter(user=user) if user else StockTransfer.objects.none()
+    adj_qs = StockAdjustment.objects.filter(user=user) if user else StockAdjustment.objects.none()
     return {
-        "products": [_serialize_product(p) for p in Product.objects.all()],
+        "products": [_serialize_product(p) for p in prod_qs],
         "categories": [
             {"id": c.id, "name": c.name, "slug": c.slug, "created_on": c.created_at.strftime("%d %b %Y"), "status": c.status}
             for c in Category.objects.all()
@@ -69,8 +74,8 @@ def _serialize_bootstrap() -> dict:
             for w in Warranty.objects.all()
         ],
         "warehouses": [
-            {"id": w.id, "name": w.name, "contact": w.contact, "phone": w.phone, "products": w.products_count, "stock": w.stock, "created_on": w.created_at.strftime("%d %b %Y"), "status": w.status}
-            for w in Warehouse.objects.all()
+            {"id": w.id, "code": w.code or f"WH-{w.id}", "name": w.name, "location": w.location, "address": w.address, "capacity": w.capacity, "contact": w.contact, "phone": w.phone, "products": w.products_count, "stock": w.stock, "created_on": w.created_at.strftime("%d %b %Y"), "status": w.status}
+            for w in wh_qs
         ],
         "stores": [
             {"id": s.id, "name": s.name, "username": s.username, "email": s.email, "phone": s.phone, "status": s.status}
@@ -85,16 +90,16 @@ def _serialize_bootstrap() -> dict:
             for b in Biller.objects.all()
         ],
         "suppliers": [
-            {"id": s.id, "code": s.code, "name": s.name, "email": s.email, "phone": s.phone, "country": s.country, "status": s.status}
-            for s in Supplier.objects.all()
+            {"id": s.id, "code": s.code, "name": s.name, "contact_name": s.contact_name, "email": s.email, "phone": s.phone, "address": s.address, "country": s.country, "payment_terms": s.payment_terms, "status": s.status}
+            for s in sup_qs
         ],
         "transfers": [
-            {"id": t.id, "ref": t.ref, "from": t.from_warehouse, "to": t.to_warehouse, "products": t.products_count, "qty": t.qty, "date": t.date, "status": t.status}
-            for t in StockTransfer.objects.all()
+            {"id": t.id, "ref": t.ref, "from": t.from_warehouse, "to": t.to_warehouse, "sku": t.sku, "products": t.products_count, "qty": t.qty, "dispatched_qty": t.dispatched_qty, "received_qty": t.received_qty, "date": t.date, "status": t.status}
+            for t in tr_qs
         ],
         "adjustments": [
             {"id": a.id, "warehouse": a.warehouse, "store": a.store, "product": a.product_name, "sku": a.sku, "date": a.date, "person": a.person, "qty": a.qty, "type": a.adjustment_type}
-            for a in StockAdjustment.objects.all()
+            for a in adj_qs
         ],
         "pos_orders": [
             {
@@ -122,7 +127,7 @@ def _serialize_bootstrap() -> dict:
 @api_view(["GET"])
 @require_auth
 def erp_bootstrap(request):
-    return Response(_serialize_bootstrap())
+    return Response(_serialize_bootstrap(user=request.user))
 
 
 @api_view(["GET", "POST"])
@@ -130,12 +135,12 @@ def erp_bootstrap(request):
 @require_auth
 def products_list_create(request):
     if request.method == "GET":
-        return Response([_serialize_product(p) for p in Product.objects.all()])
+        return Response([_serialize_product(p) for p in Product.objects.filter(user=request.user)])
 
     data = request.data
     profile = get_active_workspace_profile(request)
     tier_cfg = TIER_CONFIGS.get(profile.plan_tier, TIER_CONFIGS["free"])
-    if Product.objects.count() >= tier_cfg["max_products"]:
+    if Product.objects.filter(user=request.user).count() >= tier_cfg["max_products"]:
         return Response(
             {"error": f"Product limit ({tier_cfg['max_products']}) reached for {tier_cfg['label']} plan. Upgrade to add more.", "code": "TIER_LIMIT"},
             status=status.HTTP_403_FORBIDDEN,
@@ -144,11 +149,12 @@ def products_list_create(request):
     product_name = (data.get("product_name") or "").strip()
     if not sku or not product_name:
         return Response({"error": "sku and product_name are required."}, status=status.HTTP_400_BAD_REQUEST)
-    if Product.objects.filter(sku=sku).exists():
+    if Product.objects.filter(user=request.user, sku=sku).exists():
         return Response({"error": f"SKU '{sku}' already exists."}, status=status.HTTP_400_BAD_REQUEST)
 
     stock = int(data.get("current_stock", 0) or 0)
     prod = Product.objects.create(
+        user=request.user,
         sku=sku,
         product_name=product_name,
         category=data.get("category") or "General",
@@ -174,7 +180,7 @@ def products_list_create(request):
 @parser_classes([JSONParser])
 @require_auth
 def product_detail(request, sku):
-    prod = get_object_or_404(Product, sku=sku)
+    prod = get_object_or_404(Product, user=request.user, sku=sku)
     if request.method == "DELETE":
         prod.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -298,12 +304,26 @@ def warranties_view(request):
 @require_auth
 def warehouses_view(request):
     if request.method == "GET":
-        return Response([{"id": w.id, "name": w.name, "contact": w.contact, "phone": w.phone, "products": w.products_count, "stock": w.stock, "created_on": w.created_at.strftime("%d %b %Y"), "status": w.status} for w in Warehouse.objects.all()])
+        return Response([
+            {"id": w.id, "code": w.code or f"WH-{w.id}", "name": w.name, "location": w.location, "address": w.address, "capacity": w.capacity, "contact": w.contact, "phone": w.phone, "products": w.products_count, "stock": w.stock, "created_on": w.created_at.strftime("%d %b %Y"), "status": w.status}
+            for w in Warehouse.objects.filter(user=request.user)
+        ])
     name = (request.data.get("name") or "").strip()
     if not name:
         return Response({"error": "Warehouse name is required."}, status=status.HTTP_400_BAD_REQUEST)
-    w = Warehouse.objects.create(name=name, contact=request.data.get("contact") or "Manager", phone=request.data.get("phone") or "+10000000000")
-    return Response({"id": w.id, "name": w.name, "contact": w.contact, "phone": w.phone, "products": w.products_count, "stock": w.stock, "created_on": w.created_at.strftime("%d %b %Y"), "status": w.status}, status=status.HTTP_201_CREATED)
+    w, _ = Warehouse.objects.get_or_create(
+        user=request.user,
+        name=name,
+        defaults={
+            "code": (request.data.get("code") or "").strip(),
+            "location": (request.data.get("location") or "").strip(),
+            "address": (request.data.get("address") or "").strip(),
+            "capacity": int(request.data["capacity"]) if request.data.get("capacity") else None,
+            "contact": request.data.get("contact") or "Manager",
+            "phone": request.data.get("phone") or "+10000000000",
+        },
+    )
+    return Response({"id": w.id, "code": w.code or f"WH-{w.id}", "name": w.name, "location": w.location, "address": w.address, "capacity": w.capacity, "contact": w.contact, "phone": w.phone, "products": w.products_count, "stock": w.stock, "created_on": w.created_at.strftime("%d %b %Y"), "status": w.status}, status=status.HTTP_201_CREATED)
 
 
 @api_view(["GET", "POST"])
@@ -363,18 +383,28 @@ def billers_view(request):
 @require_auth
 def suppliers_view(request):
     if request.method == "GET":
-        return Response([{"id": s.id, "code": s.code, "name": s.name, "email": s.email, "phone": s.phone, "country": s.country, "status": s.status} for s in Supplier.objects.all()])
+        return Response([
+            {"id": s.id, "code": s.code, "name": s.name, "contact_name": s.contact_name, "email": s.email, "phone": s.phone, "address": s.address, "country": s.country, "payment_terms": s.payment_terms, "status": s.status}
+            for s in Supplier.objects.filter(user=request.user)
+        ])
     name = (request.data.get("name") or "").strip()
     if not name:
         return Response({"error": "Supplier name is required."}, status=status.HTTP_400_BAD_REQUEST)
-    s = Supplier.objects.create(
-        code=f"SU{Supplier.objects.count() + 11:03d}",
-        name=name,
-        email=request.data.get("email") or "supplier@example.com",
-        phone=request.data.get("phone") or "+10000000000",
-        country=request.data.get("country") or "USA",
+    code = (request.data.get("code") or f"SU{Supplier.objects.filter(user=request.user).count() + 11:03d}").strip()
+    s, _ = Supplier.objects.get_or_create(
+        user=request.user,
+        code=code,
+        defaults={
+            "name": name,
+            "contact_name": request.data.get("contact_name") or "",
+            "email": request.data.get("email") or "supplier@example.com",
+            "phone": request.data.get("phone") or "+10000000000",
+            "address": request.data.get("address") or "",
+            "country": request.data.get("country") or "USA",
+            "payment_terms": request.data.get("payment_terms") or "",
+        },
     )
-    return Response({"id": s.id, "code": s.code, "name": s.name, "email": s.email, "phone": s.phone, "country": s.country, "status": s.status}, status=status.HTTP_201_CREATED)
+    return Response({"id": s.id, "code": s.code, "name": s.name, "contact_name": s.contact_name, "email": s.email, "phone": s.phone, "address": s.address, "country": s.country, "payment_terms": s.payment_terms, "status": s.status}, status=status.HTTP_201_CREATED)
 
 
 @api_view(["GET", "POST"])

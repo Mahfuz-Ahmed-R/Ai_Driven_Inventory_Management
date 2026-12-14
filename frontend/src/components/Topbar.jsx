@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Search,
   Bell,
@@ -14,9 +14,15 @@ import {
   Keyboard,
   SlidersHorizontal,
   Gift,
+  AlertTriangle,
+  ArrowLeftRight,
+  Truck,
+  Database,
+  CheckCheck,
 } from "lucide-react";
 import { useSaas } from "../context/SaasContext";
 import { TierBadge } from "./ui/TierComponents";
+import { apiRequest } from "../utils/apiClient";
 
 export default function Topbar({
   activeJob,
@@ -32,9 +38,119 @@ export default function Topbar({
   onOpenShortcuts,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [dismissedIds, setDismissedIds] = useState(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem("dreams_dismissed_notifs") || "[]"));
+    } catch {
+      return new Set();
+    }
+  });
+  const notifRef = useRef(null);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const { saasState, openUpgradeModal, setOnboardingOpen } = useSaas();
   const criticalCount = activeJob?.summary_kpis?.critical_count || 0;
+
+  const loadNotifications = async () => {
+    setNotifLoading(true);
+    const items = [];
+    try {
+      const [repRes, trfRes, perfRes, relRes] = await Promise.all([
+        apiRequest(`/api/sc/replenishment/${activeJob?.id ? `?job_id=${encodeURIComponent(activeJob.id)}` : ""}`).catch(() => null),
+        apiRequest("/api/sc/transfers/recommendations/").catch(() => null),
+        apiRequest("/api/sc/supplier-performance/").catch(() => null),
+        apiRequest("/api/ingestion/relationships/").catch(() => null),
+      ]);
+
+      (repRes?.items || [])
+        .filter((i) => i.priority === "Critical" || i.priority === "Urgent")
+        .slice(0, 5)
+        .forEach((i) => {
+          items.push({
+            id: `rep-${i.sku}-${i.warehouse}`,
+            type: "critical",
+            title: `${i.priority}: ${i.product_name} (${i.warehouse})`,
+            desc: `Avail: ${i.available_stock ?? "—"}u • Order ${i.recommended_order_qty}u (${i.supplier_name})`,
+            target: "replenishment",
+          });
+        });
+
+      (trfRes?.recommendations || []).slice(0, 3).forEach((r) => {
+        items.push({
+          id: `trf-${r.sku}-${r.from_warehouse}-${r.to_warehouse}`,
+          type: "transfer",
+          title: `Transfer ${r.recommended_qty}u of ${r.sku}`,
+          desc: `${r.from_warehouse} → ${r.to_warehouse}`,
+          target: "warehouses",
+        });
+      });
+
+      (perfRes?.suppliers || [])
+        .filter((s) => s.reliability_status === "Frequent Delays")
+        .slice(0, 3)
+        .forEach((s) => {
+          items.push({
+            id: `sup-${s.supplier_code}`,
+            type: "supplier",
+            title: `Frequent Delays: ${s.supplier_name}`,
+            desc: `On-Time: ${s.on_time_delivery_rate ?? "—"}% • Avg LT: ${s.avg_actual_lead_time ?? "—"}d`,
+            target: "suppliers",
+          });
+        });
+
+      (relRes?.issues || []).slice(0, 3).forEach((iss, idx) => {
+        items.push({
+          id: `rel-${iss.type}-${idx}`,
+          type: "data",
+          title: "Dataset Connection Warning",
+          desc: iss.message,
+          target: "upload",
+        });
+      });
+    } finally {
+      if (items.length === 0 && criticalCount > 0) {
+        items.push({
+          id: `job-crit-${activeJob?.id || "0"}`,
+          type: "critical",
+          title: `${criticalCount} Critical Stock SKU(s)`,
+          desc: "Click to inspect low-stock products requiring immediate attention.",
+          target: "low-stocks",
+        });
+      }
+      setNotifications(items);
+      setNotifLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadNotifications();
+  }, [activeJob?.id]);
+
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
+
+  const unreadNotifications = notifications.filter((n) => !dismissedIds.has(n.id));
+  const badgeCount = unreadNotifications.length || criticalCount;
+
+  const markAllRead = () => {
+    const next = new Set(dismissedIds);
+    notifications.forEach((n) => next.add(n.id));
+    setDismissedIds(next);
+    try {
+      localStorage.setItem("dreams_dismissed_notifs", JSON.stringify(Array.from(next)));
+    } catch {
+      // ignore
+    }
+  };
 
   return (
     <header className="sticky top-0 z-20 bg-white dark:bg-[#181B22] border-b border-[#E5E3DC] dark:border-[#262A34]">
@@ -128,18 +244,85 @@ export default function Topbar({
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
 
-          <button
-            onClick={() => onNavigate?.("low-stocks")}
-            title="View Low Stock Alerts"
-            className="relative p-2 rounded-[6px] bg-[#F8FAFC] dark:bg-[#111318] border border-[#E2E8F0] dark:border-[#262A34] text-slate-700 dark:text-slate-200 hover:border-[#2563EB] dark:hover:border-[#3B82F6] transition cursor-pointer"
-          >
-            <Bell className="w-4 h-4" />
-            {criticalCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                {criticalCount}
-              </span>
+          <div className="relative" ref={notifRef}>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !notifOpen;
+                setNotifOpen(next);
+                if (next) loadNotifications();
+              }}
+              aria-label="Notifications"
+              title="Supply Chain Notifications"
+              className="relative p-2 rounded-[6px] bg-[#F8FAFC] dark:bg-[#111318] border border-[#E2E8F0] dark:border-[#262A34] text-slate-700 dark:text-slate-200 hover:border-[#2563EB] dark:hover:border-[#3B82F6] transition cursor-pointer"
+            >
+              <Bell className="w-4 h-4" />
+              {badgeCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                  {badgeCount > 9 ? "9+" : badgeCount}
+                </span>
+              )}
+            </button>
+
+            {notifOpen && (
+              <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-[8px] bg-white dark:bg-[#181B22] border border-[#E5E3DC] dark:border-[#262A34] shadow-xl z-50 text-xs overflow-hidden">
+                <div className="px-3.5 py-2.5 border-b border-[#E5E3DC] dark:border-[#262A34] flex items-center justify-between">
+                  <span className="font-bold text-zinc-900 dark:text-white">
+                    Notifications ({unreadNotifications.length})
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {unreadNotifications.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllRead}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0F766E] dark:text-[#14B8A6] hover:underline cursor-pointer"
+                      >
+                        <CheckCheck className="w-3 h-3" /> Mark all read
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="max-h-80 overflow-y-auto divide-y divide-zinc-100 dark:divide-slate-800">
+                  {notifLoading && notifications.length === 0 ? (
+                    <div className="p-6 text-center text-zinc-500">Checking supply chain alerts...</div>
+                  ) : unreadNotifications.length === 0 ? (
+                    <div className="p-6 text-center text-zinc-500">
+                      All clear — no unread supply chain alerts.
+                    </div>
+                  ) : (
+                    unreadNotifications.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => {
+                          setNotifOpen(false);
+                          onNavigate?.(n.target);
+                        }}
+                        className="w-full text-left px-3.5 py-2.5 hover:bg-zinc-50 dark:hover:bg-slate-800/40 flex items-start gap-2.5 transition cursor-pointer"
+                      >
+                        <div className="mt-0.5 shrink-0">
+                          {n.type === "critical" ? (
+                            <AlertTriangle className="w-4 h-4 text-red-500" />
+                          ) : n.type === "transfer" ? (
+                            <ArrowLeftRight className="w-4 h-4 text-cyan-500" />
+                          ) : n.type === "supplier" ? (
+                            <Truck className="w-4 h-4 text-amber-500" />
+                          ) : (
+                            <Database className="w-4 h-4 text-blue-500" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-zinc-900 dark:text-white truncate">{n.title}</div>
+                          <div className="text-[11px] text-zinc-500 dark:text-slate-400 line-clamp-2 mt-0.5">{n.desc}</div>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
             )}
-          </button>
+          </div>
 
           <div className="relative">
             <button

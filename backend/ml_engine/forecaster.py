@@ -13,11 +13,17 @@ from .feature_engine import CATEGORICAL_FEATURES, PCA_PRUNED_FEATURES, add_calen
 HORIZON_DAYS = 28
 
 
-def _prepare_lgbm_frame(df: pd.DataFrame, sku_cats=None, cat_cats=None) -> pd.DataFrame:
-    out = df[PCA_PRUNED_FEATURES].copy()
-    for col in PCA_PRUNED_FEATURES:
-        if col in CATEGORICAL_FEATURES:
-            cats = sku_cats if col == "sku" else cat_cats
+def _prepare_lgbm_frame(df: pd.DataFrame, sku_cats=None, cat_cats=None, wh_cats=None) -> pd.DataFrame:
+    cols = list(PCA_PRUNED_FEATURES) + (["warehouse_id"] if wh_cats is not None else [])
+    out = df[cols].copy()
+    for col in cols:
+        if col in CATEGORICAL_FEATURES or col == "warehouse_id":
+            if col == "sku":
+                cats = sku_cats
+            elif col == "category":
+                cats = cat_cats
+            else:
+                cats = wh_cats
             if cats is not None:
                 out[col] = pd.Categorical(out[col].astype(str), categories=cats)
             else:
@@ -27,7 +33,7 @@ def _prepare_lgbm_frame(df: pd.DataFrame, sku_cats=None, cat_cats=None) -> pd.Da
     return out
 
 
-def _fit_lgbm(train_feat_df: pd.DataFrame) -> tuple[lgb.LGBMRegressor, list[str], list[str]] | None:
+def _fit_lgbm(train_feat_df: pd.DataFrame, use_warehouse: bool = False) -> tuple[lgb.LGBMRegressor, list[str], list[str], list[str] | None] | None:
     sku_counts = train_feat_df.groupby("sku")["sales"].count()
     rich_skus = sku_counts[sku_counts >= 35].index.tolist()
     if not rich_skus:
@@ -38,10 +44,11 @@ def _fit_lgbm(train_feat_df: pd.DataFrame) -> tuple[lgb.LGBMRegressor, list[str]
 
     sku_cats = sorted(train_feat_df["sku"].astype(str).unique().tolist())
     cat_cats = sorted(train_feat_df["category"].astype(str).unique().tolist()) if "category" in train_feat_df.columns else ["General"]
+    wh_cats = sorted(train_feat_df["warehouse_id"].astype(str).unique().tolist()) if use_warehouse and "warehouse_id" in train_feat_df.columns else None
     if "category" not in train_sub.columns:
         train_sub["category"] = "General"
 
-    X_train = _prepare_lgbm_frame(train_sub, sku_cats=sku_cats, cat_cats=cat_cats)
+    X_train = _prepare_lgbm_frame(train_sub, sku_cats=sku_cats, cat_cats=cat_cats, wh_cats=wh_cats)
     y_train = train_sub["sales"].astype("float32")
     model = lgb.LGBMRegressor(
         objective="tweedie",
@@ -58,19 +65,21 @@ def _fit_lgbm(train_feat_df: pd.DataFrame) -> tuple[lgb.LGBMRegressor, list[str]
         n_jobs=-1,
         verbose=-1,
     )
-    model.fit(X_train, y_train, categorical_feature=CATEGORICAL_FEATURES)
-    return model, sku_cats, cat_cats
+    cat_cols = list(CATEGORICAL_FEATURES) + (["warehouse_id"] if wh_cats is not None else [])
+    model.fit(X_train, y_train, categorical_feature=cat_cols)
+    return model, sku_cats, cat_cats, wh_cats
 
 
 def _recursive_lgbm_rollout(
-    model_bundle: tuple[lgb.LGBMRegressor, list[str], list[str]],
+    model_bundle: tuple[lgb.LGBMRegressor, list[str], list[str], list[str] | None],
     sku: str,
     category: str,
     history: list[float],
     future_cal: pd.DataFrame,
     horizon: int,
+    warehouse_id: str | None = None,
 ) -> list[float]:
-    model, sku_cats, cat_cats = model_bundle
+    model, sku_cats, cat_cats, wh_cats = model_bundle
     buf = list(history)
     preds = []
     for h_idx in range(horizon):
@@ -95,7 +104,9 @@ def _recursive_lgbm_rollout(
             "days_to_event": int(cal_row["days_to_event"]),
             "days_since_event": int(cal_row["days_since_event"]),
         }
-        X_step = _prepare_lgbm_frame(pd.DataFrame([row]), sku_cats=sku_cats, cat_cats=cat_cats)
+        if wh_cats is not None:
+            row["warehouse_id"] = warehouse_id or "UNSPECIFIED"
+        X_step = _prepare_lgbm_frame(pd.DataFrame([row]), sku_cats=sku_cats, cat_cats=cat_cats, wh_cats=wh_cats)
         y_hat = float(max(0.0, model.predict(X_step)[0]))
         preds.append(round(y_hat, 2))
         buf.append(y_hat)
@@ -225,37 +236,59 @@ def get_supported_horizons(n_days: int) -> list[int]:
 def forecast_with_backtest(normalized_df: pd.DataFrame, horizon: int | None = None) -> tuple[dict[str, dict], dict]:
     """
     Run chronological backtest vs Seasonal-Naive, select winning model, refit on full history,
-    and generate multi-horizon forecasts per SKU (up to 90 days when history supports it).
+    and generate multi-horizon forecasts per SKU (or per SKU-warehouse when reliable warehouse_id exists).
     """
-    n_days = int(pd.to_datetime(normalized_df["date"]).nunique())
+    has_wh = bool(
+        "warehouse_id" in normalized_df.columns
+        and normalized_df["warehouse_id"].astype(str).str.strip().ne("").any()
+        and normalized_df["warehouse_id"].astype(str).str.strip().ne("UNSPECIFIED").any()
+    )
+    work_df = normalized_df.copy()
+    if has_wh:
+        work_df["base_sku"] = work_df["sku"].astype(str)
+        work_df["warehouse_id"] = work_df["warehouse_id"].astype(str).str.strip()
+        work_df["sku"] = work_df["base_sku"] + "::" + work_df["warehouse_id"]
+
+    n_days = int(pd.to_datetime(work_df["date"]).nunique())
     supported_horizons = get_supported_horizons(n_days)
     if horizon is None:
         horizon = supported_horizons[-1]
 
-    backtest = _evaluate_chronological_backtest(normalized_df)
+    backtest = _evaluate_chronological_backtest(work_df)
     per_sku_bt = backtest.pop("per_sku", {})
     backtest["supported_horizons"] = supported_horizons
+    backtest["warehouse_level"] = has_wh
     selected_model = backtest["selected_model"]
 
-    feat_df = build_training_features(normalized_df)
-    model_bundle = _fit_lgbm(feat_df) if selected_model == "LightGBM (Tweedie)" else None
+    feat_df = build_training_features(work_df)
+    model_bundle = _fit_lgbm(feat_df, use_warehouse=has_wh) if selected_model == "LightGBM (Tweedie)" else None
 
-    last_date = pd.to_datetime(normalized_df["date"].max())
+    last_date = pd.to_datetime(work_df["date"].max())
     future_dates = pd.date_range(last_date + timedelta(days=1), periods=horizon, freq="D")
     future_cal = add_calendar_features(pd.DataFrame({"date": future_dates}))
 
     results: dict[str, dict] = {}
-    for sku, grp in normalized_df.groupby("sku"):
+    for series_key, grp in work_df.groupby("sku"):
         grp = grp.sort_values("date")
         history = grp["sales"].to_numpy(dtype=float).tolist()
         hist_dates = grp["date"].dt.strftime("%Y-%m-%d").tolist()
         cat_val = str(grp["category"].iloc[-1])
+        base_sku = str(grp["base_sku"].iloc[-1]) if has_wh else str(series_key)
+        wh_val = str(grp["warehouse_id"].iloc[-1]) if has_wh else ""
 
         if selected_model == "Seasonal-Naive (Lag-7)" and len(history) >= 7:
             preds = _seasonal_naive_rollout(history, horizon)
             method = "Seasonal-Naive (Lag-7)"
         elif model_bundle is not None and len(history) >= 35:
-            preds = _recursive_lgbm_rollout(model_bundle, str(sku), cat_val, history, future_cal, horizon)
+            preds = _recursive_lgbm_rollout(
+                model_bundle,
+                str(series_key),
+                cat_val,
+                history,
+                future_cal,
+                horizon,
+                warehouse_id=wh_val if has_wh else None,
+            )
             method = "LightGBM (Tweedie)"
         else:
             recent = np.array(history[-14:] if len(history) >= 14 else history, dtype=float)
@@ -292,8 +325,9 @@ def forecast_with_backtest(normalized_df: pd.DataFrame, horizon: int | None = No
         raw_safety = grp["safety_stock"].dropna().iloc[-1] if "safety_stock" in grp.columns and grp["safety_stock"].notna().any() else None
 
         preds_28 = preds[:28]
-        results[sku] = {
-            "sku": sku,
+        results[series_key] = {
+            "sku": base_sku,
+            "warehouse_id": wh_val,
             "product_name": str(grp["product_name"].iloc[-1]),
             "category": cat_val,
             "store_id": str(grp["store_id"].iloc[-1]),
@@ -312,7 +346,7 @@ def forecast_with_backtest(normalized_df: pd.DataFrame, horizon: int | None = No
             "forecast_sales": preds,
             "forecast_lower": lower,
             "forecast_upper": upper,
-            "backtest_metrics": per_sku_bt.get(str(sku)),
+            "backtest_metrics": per_sku_bt.get(str(series_key)),
             "avg_daily_velocity": round(float(np.mean(preds_28)), 2) if preds_28 else 0.0,
             "total_28d_demand": round(float(np.sum(preds_28)), 1),
         }

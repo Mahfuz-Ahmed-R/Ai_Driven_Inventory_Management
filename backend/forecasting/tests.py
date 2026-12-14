@@ -502,3 +502,265 @@ class DepletionAndReplenishmentTests(TestCase):
         self.assertTrue(data["summary_kpis"]["has_real_stock"])
         self.assertEqual(data["skus"][0]["current_stock"], 50.0)
         self.assertEqual(data["skus"][0]["suggested_order_qty"], 250)  # 280 + 20 - 50
+
+
+class MultiDatasetPhase1Tests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username="p1tester",
+            email="p1tester@example.com",
+            password="Password123",
+            is_active=True,
+        )
+        WorkspaceProfile.objects.create(
+            key=f"user:{self.user.id}",
+            user=self.user,
+            referral_code="TEST-P1-001",
+            onboarding_completed=True,
+        )
+        self.client.force_authenticate(user=self.user)
+
+    @patch("ml_engine.ingestion.mapping_service.LLMColumnMappingService._call_gemini", side_effect=RuntimeError("offline test"))
+    def test_batch_upload_and_multi_dataset_integration(self, _mock_gemini):
+        catalog_csv = (
+            "product_id,product_name,category,brand,unit_cost,selling_price\n"
+            "P101,Coffee Beans,Beverages,RoastCo,6.5,12.0\n"
+            "P102,Green Tea,Beverages,LeafCo,4.0,9.0\n"
+        ).encode("utf-8")
+        inv_csv = (
+            "date,product_id,warehouse_id,opening_stock,closing_stock,reserved_stock\n"
+            "2026-03-01,P101,Dhaka,120,100,10\n"
+            "2026-03-01,P102,Chittagong,60,55,5\n"
+        ).encode("utf-8")
+        sup_csv = (
+            "supplier_id,supplier_name,supplier_email,product_id,unit_cost,stated_lead_time,minimum_order_quantity,order_multiple\n"
+            "SUP-A,Alpha Supply,alpha@example.com,P101,6.2,5,50,10\n"
+        ).encode("utf-8")
+        po_csv = (
+            "purchase_order_id,supplier_id,product_id,warehouse_id,order_date,promised_delivery_date,actual_delivery_date,ordered_quantity,received_quantity,purchase_order_status\n"
+            "PO-1001,SUP-A,P101,Dhaka,2026-02-01,2026-02-06,2026-02-07,100,100,completed\n"
+            "PO-1002,SUP-UNKNOWN,P999,Dhaka,2026-02-10,2026-02-15,,50,0,open\n"
+        ).encode("utf-8")
+        mkt_csv = (
+            "campaign_id,product_id,start_date,end_date,discount,promotion_type\n"
+            "CMP-1,P101,2026-03-01,2026-03-07,10,Seasonal\n"
+        ).encode("utf-8")
+
+        res = self.client.post(
+            "/api/ingestion/batch-upload/",
+            {
+                "files": [
+                    SimpleUploadedFile("products.csv", catalog_csv, content_type="text/csv"),
+                    SimpleUploadedFile("inventory.csv", inv_csv, content_type="text/csv"),
+                    SimpleUploadedFile("suppliers.csv", sup_csv, content_type="text/csv"),
+                    SimpleUploadedFile("orders.csv", po_csv, content_type="text/csv"),
+                    SimpleUploadedFile("marketing.csv", mkt_csv, content_type="text/csv"),
+                ]
+            },
+            format="multipart",
+        )
+        self.assertEqual(res.status_code, 201)
+        datasets = res.json()["datasets"]
+        self.assertEqual(len(datasets), 5)
+
+        by_file = {d["filename"]: d for d in datasets}
+        self.assertEqual(by_file["products.csv"]["classification"], DatasetClassification.PRODUCT_CATALOG.value)
+        self.assertEqual(by_file["inventory.csv"]["classification"], DatasetClassification.INVENTORY_HISTORY.value)
+        self.assertEqual(by_file["suppliers.csv"]["classification"], DatasetClassification.SUPPLIER_INFORMATION.value)
+        self.assertEqual(by_file["orders.csv"]["classification"], DatasetClassification.PURCHASE_ORDERS.value)
+        self.assertEqual(by_file["marketing.csv"]["classification"], DatasetClassification.MARKETING_DATA.value)
+
+        # Confirm all 5 datasets
+        for d in datasets:
+            c_res = self.client.post(f"/api/ingestion/{d['dataset_id']}/confirm/", {}, format="json")
+            self.assertEqual(c_res.status_code, 200)
+            self.assertEqual(c_res.json()["status"], "confirmed")
+
+        # Duplicate checksum detection
+        dup_res = self.client.post(
+            "/api/ingestion/upload/",
+            {"file": SimpleUploadedFile("products_copy.csv", catalog_csv, content_type="text/csv")},
+            format="multipart",
+        )
+        self.assertEqual(dup_res.status_code, 201)
+        self.assertTrue(dup_res.json()["duplicate_detected"])
+
+        # Relationship engine detects unknown supplier & unknown product without guessing
+        rel_res = self.client.get("/api/ingestion/relationships/")
+        self.assertEqual(rel_res.status_code, 200)
+        rel_data = rel_res.json()
+        issue_types = {i["type"] for i in rel_data["issues"]}
+        self.assertIn("unknown_supplier_references", issue_types)
+        self.assertIn("po_unknown_products", issue_types)
+
+        # Upload history recorded
+        hist_res = self.client.get("/api/ingestion/history/")
+        self.assertEqual(hist_res.status_code, 200)
+        self.assertGreaterEqual(len(hist_res.json()), 5)
+
+
+class Phases2To4SupplyChainTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username="sc_tester",
+            email="sc_tester@example.com",
+            password="Password123",
+            is_active=True,
+        )
+        WorkspaceProfile.objects.create(
+            key=f"user:{self.user.id}",
+            user=self.user,
+            referral_code="TEST-SC-001",
+            onboarding_completed=True,
+        )
+        self.client.force_authenticate(user=self.user)
+
+    def test_phase2_warehouses_transfers_and_warehouse_forecasting(self):
+        from forecasting.models import InventoryMovement, Product, Warehouse, WarehouseInventory
+
+        wh1 = self.client.post("/api/sc/warehouses/", {"name": "Dhaka", "code": "DHK", "capacity": 500}, format="json")
+        wh2 = self.client.post("/api/sc/warehouses/", {"name": "Chittagong", "code": "CTG", "capacity": 500}, format="json")
+        self.assertEqual(wh1.status_code, 201)
+        self.assertEqual(wh2.status_code, 201)
+        dhk_id = wh1.json()["id"]
+        ctg_id = wh2.json()["id"]
+
+        # Dhaka has shortage (10 on-hand, 2 reserved => 8 avail, min=20); Chittagong has surplus (150 on-hand, min=20)
+        self.client.post("/api/sc/warehouse-inventory/", {
+            "warehouse_id": dhk_id, "sku": "P101", "on_hand_stock": 10, "reserved_stock": 2, "min_stock_level": 20, "safety_stock": 20
+        }, format="json")
+        self.client.post("/api/sc/warehouse-inventory/", {
+            "warehouse_id": ctg_id, "sku": "P101", "on_hand_stock": 150, "reserved_stock": 0, "min_stock_level": 20, "safety_stock": 20
+        }, format="json")
+
+        rec_res = self.client.get("/api/sc/transfers/recommendations/")
+        self.assertEqual(rec_res.status_code, 200)
+        recs = rec_res.json()["recommendations"]
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(recs[0]["from_warehouse"], "Chittagong")
+        self.assertEqual(recs[0]["to_warehouse"], "Dhaka")
+        self.assertEqual(recs[0]["recommended_qty"], 12)
+
+        # Plan -> Dispatch -> Receive workflow
+        trf = self.client.post("/api/sc/transfers/", {
+            "from_warehouse": "Chittagong", "to_warehouse": "Dhaka", "sku": "P101", "qty": 12
+        }, format="json")
+        self.assertEqual(trf.status_code, 201)
+        trf_id = trf.json()["id"]
+
+        disp = self.client.post(f"/api/sc/transfers/{trf_id}/dispatch/", {}, format="json")
+        self.assertEqual(disp.status_code, 200)
+        # Destination stock MUST NOT update before receipt
+        dhk_inv = WarehouseInventory.objects.get(user=self.user, warehouse_id=dhk_id)
+        ctg_inv = WarehouseInventory.objects.get(user=self.user, warehouse_id=ctg_id)
+        self.assertEqual(ctg_inv.on_hand_stock, 138.0)
+        self.assertEqual(dhk_inv.on_hand_stock, 10.0)
+
+        rec = self.client.post(f"/api/sc/transfers/{trf_id}/receive/", {}, format="json")
+        self.assertEqual(rec.status_code, 200)
+        dhk_inv.refresh_from_db()
+        self.assertEqual(dhk_inv.on_hand_stock, 22.0)
+        self.assertGreaterEqual(InventoryMovement.objects.filter(user=self.user).count(), 4)
+
+        # Warehouse-level forecasting when warehouse_id is present
+        rows = []
+        start = date(2026, 1, 1)
+        for i in range(45):
+            dt = (start + timedelta(days=i)).isoformat()
+            rows.append({"date": dt, "sku": "P101", "warehouse_id": "Dhaka", "sales": 10.0, "product_name": "P101", "category": "Food", "store_id": "Dhaka", "price": 5.0})
+            rows.append({"date": dt, "sku": "P101", "warehouse_id": "Chittagong", "sales": 3.0, "product_name": "P101", "category": "Food", "store_id": "Chittagong", "price": 5.0})
+        df = pd.DataFrame(rows)
+        df["date"] = pd.to_datetime(df["date"])
+        forecasts, bt = forecast_with_backtest(df, horizon=7)
+        self.assertTrue(bt["warehouse_level"])
+        self.assertIn("P101::Dhaka", forecasts)
+        self.assertIn("P101::Chittagong", forecasts)
+
+    def test_phase3_and_phase4_replenishment_and_supplier_performance(self):
+        from forecasting.models import AnalysisJob, Product, PurchaseOrderRecord, SKUForecast, Supplier, SupplierProduct, Warehouse, WarehouseInventory
+
+        wh = Warehouse.objects.create(user=self.user, name="Main WH", code="MAIN")
+        prod = Product.objects.create(user=self.user, sku="P200", product_name="Espresso", price=20.0, unit_cost=10.0)
+        WarehouseInventory.objects.create(user=self.user, warehouse=wh, product=prod, on_hand_stock=30.0, reserved_stock=5.0, safety_stock=20.0)
+
+        sup_a = Supplier.objects.create(user=self.user, code="SUP-A", name="Alpha Co")
+        sup_b = Supplier.objects.create(user=self.user, code="SUP-B", name="Beta Co")
+        sp_a = SupplierProduct.objects.create(
+            user=self.user, supplier=sup_a, product=prod, unit_cost=10.0, stated_lead_time=5, minimum_order_quantity=100, order_multiple=20
+        )
+        SupplierProduct.objects.create(
+            user=self.user, supplier=sup_b, product=prod, unit_cost=11.0, stated_lead_time=7, minimum_order_quantity=20, order_multiple=10
+        )
+
+        # Open PO (+20 incoming) and Cancelled PO (must be excluded!)
+        PurchaseOrderRecord.objects.create(
+            user=self.user, purchase_order_id="PO-OPEN", supplier=sup_a, supplier_code="SUP-A", product_sku="P200",
+            warehouse_code="Main WH", order_date=date(2026, 3, 1), promised_delivery_date=date(2026, 3, 6),
+            ordered_quantity=20, received_quantity=0, status="open",
+        )
+        PurchaseOrderRecord.objects.create(
+            user=self.user, purchase_order_id="PO-CANC", supplier=sup_a, supplier_code="SUP-A", product_sku="P200",
+            warehouse_code="Main WH", order_date=date(2026, 2, 1), promised_delivery_date=date(2026, 2, 6),
+            actual_delivery_date=date(2026, 2, 20), ordered_quantity=50, received_quantity=0, status="cancelled",
+        )
+        # 3 completed deliveries for SUP-A: lead times 6, 8, 10 (P75 = 9), 1 on-time, 2 late; SUP-B has 0 => Insufficient Data
+        for idx, (lt, delay) in enumerate([(6, 1), (8, 3), (10, 0)]):
+            od = date(2026, 1, 1 + idx * 10)
+            ad = od + timedelta(days=lt)
+            pd_dt = ad - timedelta(days=delay)
+            PurchaseOrderRecord.objects.create(
+                user=self.user, purchase_order_id=f"PO-H{idx}", supplier=sup_a, supplier_code="SUP-A", product_sku="P200",
+                order_date=od, promised_delivery_date=pd_dt, actual_delivery_date=ad,
+                ordered_quantity=100, received_quantity=95, status="completed",
+            )
+
+        perf_res = self.client.get("/api/sc/supplier-performance/?min_sample_size=3")
+        self.assertEqual(perf_res.status_code, 200)
+        sups = {s["supplier_code"]: s for s in perf_res.json()["suppliers"]}
+        self.assertTrue(sups["SUP-A"]["sufficient_data"])
+        self.assertEqual(sups["SUP-A"]["eligible_deliveries"], 3)  # cancelled excluded!
+        self.assertEqual(sups["SUP-A"]["avg_actual_lead_time"], 8.0)
+        self.assertEqual(sups["SUP-A"]["fulfilment_rate"], 95.0)
+        self.assertFalse(sups["SUP-B"]["sufficient_data"])
+        self.assertEqual(sups["SUP-B"]["reliability_status"], "Insufficient Data")
+        self.assertIsNone(sups["SUP-B"]["reliability_score"])
+
+        # Create completed AnalysisJob for P200 (10 units/day)
+        job = AnalysisJob.objects.create(user=self.user, filename="sales.csv", status="completed", lead_time_days=4)
+        SKUForecast.objects.create(
+            job=job, sku="P200", product_name="Espresso", current_stock=30.0, avg_daily_velocity=10.0, total_28d_demand=280.0,
+            safety_stock=20, forecast_payload={
+                "forecast_sales": [10.0] * 28,
+                "forecast_dates": [(date(2026, 3, 10) + timedelta(days=i)).isoformat() for i in range(28)],
+                "has_real_stock": True,
+                "warehouse_id": "Main WH",
+            },
+        )
+
+        rep_res = self.client.get(f"/api/sc/replenishment/?job_id={job.id}&coverage_days=14")
+        self.assertEqual(rep_res.status_code, 200)
+        item = rep_res.json()["items"][0]
+        # Inventory position = 30 on_hand + 20 incoming - 5 reserved = 45
+        self.assertEqual(item["inventory_position"], 45.0)
+        # Lead time = 5 (stated) -> demand_during_lt = 50, ROP = 50 + 20 = 70
+        self.assertEqual(item["lead_time_days"], 5)
+        self.assertEqual(item["reorder_point"], 70)
+        # Target = 10*(5+14) + 20 = 210 -> raw = 210 - 45 = 165 -> rounded to multiple of 20 => 180
+        self.assertEqual(item["recommended_order_qty"], 180)
+        self.assertIn("multiple of 20", item["adjustment_reason"])
+
+        # Switch planning assumption to empirical_p75 -> recalculates!
+        self.client.patch(f"/api/sc/supplier-products/{sp_a.id}/", {"planning_lead_time_source": "empirical_p75"}, format="json")
+        rep_res2 = self.client.get(f"/api/sc/replenishment/?job_id={job.id}&coverage_days=14")
+        item2 = rep_res2.json()["items"][0]
+        self.assertGreater(item2["lead_time_days"], 5)
+        self.assertIn("Empirical P75", item2["lead_time_source"])
+
+        # Tenant isolation check: another user sees 0 warehouses & 0 suppliers
+        other = User.objects.create_user(username="other_co", email="other@example.com", password="Password123")
+        other_client = APIClient()
+        other_client.force_authenticate(user=other)
+        self.assertEqual(len(other_client.get("/api/sc/warehouses/").json()["warehouses"]), 0)
+        self.assertEqual(len(other_client.get("/api/sc/suppliers/").json()), 0)

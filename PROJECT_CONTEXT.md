@@ -15,7 +15,8 @@
 
 **Type:** Academic project (university faculty-guided, North South University)
 
-**Primary notebook:** `Ai_Driven_Inventory_Management.ipynb` (Colab / Jupyter, Python 3)
+**Primary notebook:** `Ai_Driven_Inventory_Management.ipynb` (Colab / Jupyter, Python 3 — Sections 1–19)  
+**Full-Stack Web Platform:** **DreamsAI Inventory Twin** (`backend/` Django 5 + Channels/Daphne + `frontend/` React 19 + Vite + Recharts)
 
 ---
 
@@ -102,6 +103,21 @@ Three structural limitations affect how model forecasts transition into physical
 - [x] **Section 18: Digital Twin Synthetic Inventory Simulation Engine** — Modeled daily on-hand shelf inventory ($I_t$), supplier replenishment lead times ($L \in [3, 5]$ days), restock delivery arrivals, and stockout scenarios over the 28-day test horizon across 200 SKUs. Visualized inventory sawtooth curves, tracked unfulfilled/censored demand, evaluated Observed Sales (Customer Demand) vs. Simulated Sales (Realized / Fulfilled Demand), and compiled cross-category operational metrics.
 - [x] **Section 19: Decision Policies Benchmark & Evaluation Plan (Slide 06)** — Executed formal evaluation plan comparing 3 decision policies under identical conditions: (1) **EOQ / Reorder Rule** (fixed baseline), (2) **Safety-Stock Policy** (static uncertainty buffer), and (3) **ML / AI Policy** (LightGBM dynamic pattern adaptation). Evaluated across all 6 Primary Metrics: Total Cost ($), Stockouts (Units & Days), Average Inventory, Service Level (Fill Rate %), Net Profit ($), and Run-to-Run Variance across 5 repeated disruption seeds. Generated 4-panel comparative visual dashboard and faculty viva defense guide.
 
+### Full-Stack Production Platform (`backend/` & `frontend/` — DreamsAI Inventory Twin):
+- [x] **Backend (`backend/` — Django 5.1, DRF, Channels + Daphne ASGI, PostgreSQL/SQLite, Redis):**
+  - `ml_engine/feature_engine.py`: PCA-pruned domain feature pipeline (`lag_1/7/14/28`, shifted rolling stats `7/14/28`, `wday`, `week_of_year`, `month`, `sin/cos_day_of_year`, US holiday proximity `is_event`, `days_to_event`, `days_since_event`).
+  - `ml_engine/forecaster.py`: Chronological backtesting (`_evaluate_chronological_backtest`) comparing LightGBM (Tweedie $p=1.1$) vs Seasonal-Naive (Lag-7) and multi-horizon recursive rollout (`_recursive_lgbm_rollout`).
+  - `ml_engine/digital_twin.py`: Projected daily inventory depletion, critical stock dates, safety stock, reorder points, and suggested order quantities without inventing missing stock.
+  - `ml_engine/policy_bench.py`: Live policy simulation (EOQ vs Safety-Stock vs ML/AI Policy) over uploaded SKUs.
+  - `ml_engine/gemini_analyst.py` & `ml_engine/pdf_report.py`: Streaming Gemini 2.5 Flash executive narrative (with deterministic fallback) and FPDF2 boardroom PDF report export.
+  - `ml_engine/ingestion/`: 6-service multi-CSV ingestion pipeline (`upload_service`, `classification_service`, `mapping_service`, `validation_service`, `transformation_service`, `integration_service`) supporting product catalogs, supplier info, PO history, inventory history, sales history, and marketing data (`sample_datasets/`).
+  - `ml_engine/supply_chain_engine.py`: Multi-warehouse stock transfer recommendations, MOQ/order-multiple replenishment, and historical supplier performance scoring (OTD, actual lead time, fulfilment, consistency).
+  - `forecasting/pipeline_runner.py` & `consumers.py`: Background ML + Digital Twin + Policy + Gemini execution streaming real-time progress via WebSockets (`ws/analysis/<job_id>/`).
+  - `forecasting/auth_views.py`, `erp_views.py`, `saas_views.py`: JWT/session auth, Email OTP, ERP/POS CRUD (34+ Django models), SaaS plan quotas, and referral tracking.
+- [x] **Frontend (`frontend/` — React 19, Vite 6, Tailwind CSS v4, Recharts, Lucide Icons):**
+  - Interactive SaaS & ERP UI (`DashboardView`, `SalesForecastView`, `PolicyBenchmarkView`, `AnalyticsView`, `ReplenishmentView`, `SuppliersView`, `WarehousesView`, `UploadView`, `InventoryReportView`, `AuthSystemViews`, `LandingPage`) with WebSocket live job progress, command palette (`Ctrl+K`), keyboard shortcuts, and PDF/CSV export.
+- [x] **Deployment & Infrastructure:** `docker-compose.yml` (Postgres 16 + Redis 7), `render.yaml`, and `build.sh` for production ASGI deployment via Daphne + WhiteNoise.
+
 ---
 
 ## 5. Benchmark Results & Bi-Criterion Evaluation
@@ -153,12 +169,20 @@ Ai inventory/
 ├── PROJECT_CONTEXT.md                          ← Single source of truth for project status
 ├── README.md                                   ← Public repository overview & quickstart
 ├── Ai_Driven_Inventory_Management.ipynb        ← Primary Jupyter/Colab notebook (Sections 1–19)
+├── backend/                                    ← Django 5 + DRF + Channels/Daphne ASGI backend
+│   ├── config/                                 ← Settings, ASGI, URLs
+│   ├── forecasting/                            ← Models (34+), REST/ERP/SC/SaaS/Auth views, WS consumers
+│   └── ml_engine/                              ← Feature engine, LightGBM forecaster, Digital Twin,
+│                                                  Policy Bench, Gemini Analyst, PDF Report,
+│                                                  Supply Chain Engine, & 6-stage CSV Ingestion
+├── frontend/                                   ← React 19 + Vite 6 + Tailwind v4 + Recharts UI
+│   ├── public/screenshots/                     ← Platform UI screenshots (dashboard, pos, reports, etc.)
+│   └── src/components/                         ← 30+ views (Forecasting, Policy Bench, ERP, SC, Auth)
+├── sample_datasets/                            ← 6 relational retail CSVs (catalog, suppliers, POs, stock, sales, marketing)
 ├── pca_correlation_plots.png                   ← 4-panel diagnostic plot: Scree, Loadings, Biplot, Heatmap
 ├── m5-forecasting-accuracy.zip                 ← M5 Walmart Competition Dataset (45.8 MB)
-│   ├── sales_train_validation.csv              ← 30,490 daily sales series (d_1 to d_1913)
-│   ├── calendar.csv                            ← Calendar dates, events, and snap flags
-│   └── sell_prices.csv                         ← Weekly unit pricing per SKU per store
-├── .env                                        ← Local environment variables (GEMINI_API_KEY)
+├── docker-compose.yml / render.yaml / build.sh ← Local Postgres+Redis & Render ASGI deployment
+├── .env                                        ← Local environment variables (GEMINI_API_KEY, etc.)
 └── output*.png                                 ← Exported forecast trajectories, error slices, and sawtooth plots
 ```
 
@@ -189,4 +213,4 @@ TWEEDIE_POWER = 1.1     # LightGBM variance power for zero-inflated demand
 
 ---
 
-*Last updated: 2026-11-19*
+*Last updated: 2026-12-14*

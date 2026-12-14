@@ -1,0 +1,8 @@
+supplier_id,supplier_name,supplier_contact,supplier_email,supplier_phone,address,product_id,unit_cost,stated_lead_time,minimum_order_quantity,order_multiple,payment_terms
+SUP-A,Alpha Logistics Ltd,Tariq Hasan,tariq@alphalogistics.example,+8801711000111,"Tejgaon, Dhaka",P101,6.4,5,60,20,Net 30
+SUP-A,Alpha Logistics Ltd,Tariq Hasan,tariq@alphalogistics.example,+8801711000111,"Tejgaon, Dhaka",P103,1.15,5,100,25,Net 30
+SUP-A,Alpha Logistics Ltd,Tariq Hasan,tariq@alphalogistics.example,+8801711000111,"Tejgaon, Dhaka",P105,2.1,5,40,10,Net 30
+SUP-B,Beta Wholesale Co,Nadia Islam,nadia@betawholesale.example,+8801811000222,"Agrabad, Chittagong",P101,6.8,4,40,10,Net 15
+SUP-B,Beta Wholesale Co,Nadia Islam,nadia@betawholesale.example,+8801811000222,"Agrabad, Chittagong",P102,3.9,4,50,10,Net 15
+SUP-B,Beta Wholesale Co,Nadia Islam,nadia@betawholesale.example,+8801811000222,"Agrabad, Chittagong",P104,3.0,4,30,10,Net 15
+SUP-C,Gamma Home Supplies,Kamal Uddin,kamal@gammahome.example,+8801911000333,"Zindabazar, Sylhet",P106,4.4,6,25,5,Net 45

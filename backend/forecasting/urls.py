@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, erp_views, auth_views, saas_views, ingestion_views
+from . import views, erp_views, auth_views, saas_views, ingestion_views, supply_chain_views
 
 urlpatterns = [
     path("health/", views.health_check, name="health_check"),
@@ -7,6 +7,9 @@ urlpatterns = [
     path("uploads/", views.upload_csv, name="upload_csv"),
     path("ingestion/datasets/", ingestion_views.list_uploaded_datasets, name="ingestion_datasets"),
     path("ingestion/upload/", ingestion_views.inspect_uploaded_csv, name="ingestion_upload"),
+    path("ingestion/batch-upload/", ingestion_views.batch_upload_csvs, name="ingestion_batch_upload"),
+    path("ingestion/relationships/", ingestion_views.dataset_relationships, name="ingestion_relationships"),
+    path("ingestion/history/", ingestion_views.dataset_upload_history, name="ingestion_history"),
     path("ingestion/<uuid:dataset_id>/", ingestion_views.dataset_detail, name="ingestion_detail"),
     path("ingestion/<uuid:dataset_id>/validate/", ingestion_views.revalidate_dataset_mapping, name="ingestion_validate"),
     path("ingestion/<uuid:dataset_id>/confirm/", ingestion_views.confirm_and_run_forecast, name="ingestion_confirm"),
@@ -59,4 +62,22 @@ urlpatterns = [
     path("erp/transfers/", erp_views.transfers_view, name="erp_transfers"),
     path("erp/adjustments/", erp_views.adjustments_view, name="erp_adjustments"),
     path("erp/pos-orders/", erp_views.pos_orders_view, name="erp_pos_orders"),
+
+    # Phases 2, 3 & 4: Multi-Warehouse, Stock Transfers, Supplier Intelligence & Performance
+    path("sc/warehouses/", supply_chain_views.sc_warehouses_view, name="sc_warehouses"),
+    path("sc/warehouses/import-csv/", supply_chain_views.sc_warehouses_import_csv, name="sc_warehouses_import_csv"),
+    path("sc/warehouses/<int:pk>/", supply_chain_views.sc_warehouse_detail_view, name="sc_warehouse_detail"),
+    path("sc/warehouse-inventory/", supply_chain_views.sc_warehouse_inventory_view, name="sc_warehouse_inventory"),
+    path("sc/movements/", supply_chain_views.sc_inventory_movements_view, name="sc_movements"),
+    path("sc/transfers/recommendations/", supply_chain_views.sc_transfer_recommendations_view, name="sc_transfer_recommendations"),
+    path("sc/transfers/", supply_chain_views.sc_transfers_view, name="sc_transfers"),
+    path("sc/transfers/<int:pk>/dispatch/", supply_chain_views.sc_transfer_dispatch_view, name="sc_transfer_dispatch"),
+    path("sc/transfers/<int:pk>/receive/", supply_chain_views.sc_transfer_receive_view, name="sc_transfer_receive"),
+    path("sc/suppliers/", supply_chain_views.sc_suppliers_view, name="sc_suppliers"),
+    path("sc/suppliers/<int:pk>/", supply_chain_views.sc_supplier_detail_view, name="sc_supplier_detail"),
+    path("sc/supplier-products/", supply_chain_views.sc_supplier_products_view, name="sc_supplier_products"),
+    path("sc/supplier-products/<int:pk>/", supply_chain_views.sc_supplier_product_detail_view, name="sc_supplier_product_detail"),
+    path("sc/replenishment/", supply_chain_views.sc_replenishment_view, name="sc_replenishment"),
+    path("sc/supplier-performance/", supply_chain_views.sc_supplier_performance_view, name="sc_supplier_performance"),
+    path("sc/delivery-history/", supply_chain_views.sc_delivery_history_view, name="sc_delivery_history"),
 ]

@@ -31,7 +31,19 @@ export default function ReplenishmentView({ job, onJobUpdated, searchQuery, dark
   const [savingStock, setSavingStock] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
   const [stockError, setStockError] = useState("");
+  const [scReplenish, setScReplenish] = useState(null);
+  const [expandedSkuOptions, setExpandedSkuOptions] = useState(null);
   const toast = useToast();
+
+  useEffect(() => {
+    if (!job?.id) {
+      setScReplenish(null);
+      return;
+    }
+    apiRequest(`/api/sc/replenishment/?job_id=${encodeURIComponent(job.id)}&coverage_days=${Math.min(90, horizon)}`)
+      .then((res) => setScReplenish(res))
+      .catch(() => setScReplenish(null));
+  }, [job?.id, horizon]);
 
   const handleExportCsv = async () => {
     if (!job?.id || exportingCsv) return;
@@ -365,7 +377,7 @@ export default function ReplenishmentView({ job, onJobUpdated, searchQuery, dark
           {/* Replenishment Table */}
           <DataTable
             data={rows}
-            rowKey="sku"
+            rowKey="id"
             persistKey="replenishment_table_v2"
             externalSearch={searchQuery}
             searchPlaceholder="Search product or SKU..."
@@ -470,6 +482,130 @@ export default function ReplenishmentView({ job, onJobUpdated, searchQuery, dark
         darkMode={darkMode}
         onClose={() => setSelectedSku(null)}
       />
+
+      {/* Phase 3 & 4: Supplier-Aware & Lead-Time-Aware Replenishment */}
+      {scReplenish && (scReplenish.items || []).length > 0 && (
+        <div className={`${CARD} p-5 space-y-4`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-zinc-950 dark:text-white">
+                Supplier-Aware &amp; Lead-Time Replenishment Plan
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-slate-400">
+                Inventory Position (On-Hand + Confirmed Incoming − Reserved), daily-forecast lead-time ROP, MOQ &amp; order-multiple constraints, and empirical supplier lead times.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+              {Object.entries(scReplenish.summary || {}).map(([k, v]) => (
+                <span key={k} className="px-2 py-0.5 rounded bg-zinc-100 dark:bg-[#111318] text-zinc-700 dark:text-slate-300">
+                  {k}: {v}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-zinc-200 dark:border-slate-700 text-[11px] uppercase text-zinc-500 bg-zinc-50 dark:bg-[#111318]">
+                  <th className="py-2.5 px-3">Product / WH</th>
+                  <th className="py-2.5 px-3 text-right">Avail / Inv Pos</th>
+                  <th className="py-2.5 px-3">Supplier &amp; Lead Time</th>
+                  <th className="py-2.5 px-3 text-right">LT Demand / ROP</th>
+                  <th className="py-2.5 px-3">Reorder / Stockout</th>
+                  <th className="py-2.5 px-3 text-right">Suggested Order</th>
+                  <th className="py-2.5 px-3">Priority</th>
+                  <th className="py-2.5 px-3 text-right">Options</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-slate-800">
+                {scReplenish.items.map((item, idx) => (
+                  <tr key={`${item.sku}-${item.warehouse}-${idx}`} className="hover:bg-zinc-50/70 dark:hover:bg-slate-800/30">
+                    <td className="py-2.5 px-3">
+                      <div className="font-semibold text-zinc-950 dark:text-white">{item.product_name}</div>
+                      <div className="text-[11px] text-zinc-500 font-mono">{item.sku} • {item.warehouse}</div>
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums">
+                      {item.has_stock ? (
+                        <>
+                          <div className="font-semibold">{item.available_stock} / {item.inventory_position}</div>
+                          {item.confirmed_incoming_stock > 0 && (
+                            <div className="text-[10px] text-cyan-600 dark:text-cyan-400">+{item.confirmed_incoming_stock} incoming</div>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-amber-600">Missing stock</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="font-semibold">{item.supplier_name}</div>
+                      <div className="text-[10px] text-zinc-500">{item.lead_time_days}d ({item.lead_time_source})</div>
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums">
+                      <div>{item.demand_during_lead_time} u</div>
+                      <div className="text-[10px] text-zinc-500">ROP: {item.reorder_point ?? "—"} (SS: {item.safety_stock})</div>
+                    </td>
+                    <td className="py-2.5 px-3 text-[11px] font-mono">
+                      <div>ROP: {item.expected_reorder_date || "Safe"}</div>
+                      <div className="text-zinc-500">Out: {item.estimated_stockout_date || "Safe"}</div>
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <div className="font-bold text-blue-600 dark:text-blue-400 tabular-nums">{item.recommended_order_qty} u</div>
+                      <div className="text-[10px] text-zinc-500 max-w-[180px] ml-auto truncate" title={item.adjustment_reason}>
+                        {item.adjustment_reason}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        item.priority === "Critical" ? "bg-red-600/15 text-red-600" :
+                        item.priority === "Urgent" ? "bg-amber-600/15 text-amber-600" :
+                        item.priority === "High" ? "bg-blue-600/15 text-blue-600" :
+                        item.priority === "Normal" ? "bg-cyan-600/15 text-cyan-600" :
+                        "bg-emerald-600/15 text-emerald-600"
+                      }`}>
+                        {item.priority}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      {(item.supplier_options || []).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedSkuOptions(expandedSkuOptions === item.sku ? null : item.sku)}
+                          className="px-2 py-1 rounded bg-zinc-100 dark:bg-slate-800 text-[11px] font-semibold cursor-pointer"
+                        >
+                          Compare ({item.supplier_options.length})
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {expandedSkuOptions && (
+            <div className="p-3.5 rounded-[8px] bg-zinc-50 dark:bg-[#111318] border border-zinc-200 dark:border-slate-700 space-y-2 text-xs">
+              <div className="flex items-center justify-between font-bold">
+                <span>Supplier Options for {expandedSkuOptions}</span>
+                <button type="button" onClick={() => setExpandedSkuOptions(null)} className="text-zinc-500 cursor-pointer">Close</button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {(scReplenish.items.find((i) => i.sku === expandedSkuOptions)?.supplier_options || []).map((opt) => (
+                  <div key={opt.supplier_product_id} className="p-2.5 rounded bg-white dark:bg-[#181B22] border border-zinc-200/70 dark:border-slate-800 space-y-1">
+                    <div className="font-semibold">{opt.supplier_name} ({opt.supplier_code})</div>
+                    <div className="text-[11px] text-zinc-500">
+                      Cost: {opt.unit_cost !== null ? `$${opt.unit_cost}` : "—"} • Effective LT: {opt.effective_lead_time}d ({opt.lead_time_source})
+                    </div>
+                    <div className="text-[11px] text-zinc-500">
+                      MOQ: {opt.minimum_order_quantity} • Multiple: {opt.order_multiple} • OTD: {opt.on_time_delivery_rate !== null ? `${opt.on_time_delivery_rate}%` : "Insufficient Data"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

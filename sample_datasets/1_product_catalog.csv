@@ -1,0 +1,7 @@
+product_id,product_name,category,brand,unit_cost,selling_price,unit_of_measure,barcode,active_status
+P101,Arabica Coffee Beans 500g,Beverages,RoastCo,6.5,12.99,Bag,890100101,true
+P102,Organic Green Tea 100g,Beverages,LeafCo,4.0,8.99,Box,890100102,true
+P103,Sea Salt Potato Chips 150g,Snacks,CrunchCo,1.2,2.99,Pack,890100103,true
+P104,Almond Granola Bar 6pk,Snacks,NutriBite,3.1,6.49,Box,890100104,true
+P105,Eco Dish Soap 750ml,Household,PureHome,2.2,4.99,Bottle,890100105,true
+P106,Microfiber Towels 4pk,Household,PureHome,4.5,9.99,Pack,890100106,true

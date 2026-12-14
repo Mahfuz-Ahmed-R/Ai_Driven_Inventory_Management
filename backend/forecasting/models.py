@@ -66,6 +66,12 @@ class UploadedDataset(models.Model):
     column_mapping = models.JSONField(default=dict)
     validation_report = models.JSONField(default=dict)
     dataset_profile = models.JSONField(default=dict)
+    file_checksum = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    version = models.PositiveIntegerField(default=1)
+    is_active = models.BooleanField(default=True)
+    update_strategy = models.CharField(max_length=20, default="replace")
+    record_count = models.PositiveIntegerField(default=0)
+    relationship_report = models.JSONField(default=dict)
     analysis_job = models.ForeignKey(
         AnalysisJob,
         on_delete=models.SET_NULL,
@@ -81,6 +87,31 @@ class UploadedDataset(models.Model):
 
     def __str__(self):
         return f"{self.original_filename} [{self.classification}] ({self.status})"
+
+
+class DatasetVersion(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    dataset = models.ForeignKey(UploadedDataset, on_delete=models.CASCADE, related_name="versions")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="dataset_versions",
+    )
+    version = models.PositiveIntegerField(default=1)
+    original_filename = models.CharField(max_length=255)
+    file_checksum = models.CharField(max_length=64, blank=True, default="")
+    classification = models.CharField(max_length=64)
+    column_mapping = models.JSONField(default=dict)
+    validation_report = models.JSONField(default=dict)
+    status = models.CharField(max_length=30, default="validated")
+    update_strategy = models.CharField(max_length=20, default="replace")
+    record_count = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
 
 
 class SKUForecast(models.Model):
@@ -194,7 +225,18 @@ class Warranty(models.Model):
 
 
 class Warehouse(models.Model):
-    name = models.CharField(max_length=150, unique=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="warehouses",
+    )
+    code = models.CharField(max_length=64, blank=True, default="")
+    name = models.CharField(max_length=150)
+    location = models.CharField(max_length=150, blank=True, default="")
+    address = models.TextField(blank=True, default="")
+    capacity = models.PositiveIntegerField(null=True, blank=True)
     contact = models.CharField(max_length=120, default="Manager")
     phone = models.CharField(max_length=40, default="+10000000000")
     products_count = models.IntegerField(default=0)
@@ -204,6 +246,9 @@ class Warehouse(models.Model):
 
     class Meta:
         ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "name"], name="uniq_warehouse_user_name"),
+        ]
 
 
 class Store(models.Model):
@@ -218,16 +263,27 @@ class Store(models.Model):
 
 
 class Product(models.Model):
-    sku = models.CharField(max_length=120, unique=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="products",
+    )
+    sku = models.CharField(max_length=120)
     product_name = models.CharField(max_length=255)
     category = models.CharField(max_length=120, default="General")
     sub_category = models.CharField(max_length=120, default="General")
     brand = models.CharField(max_length=120, default="Generic")
+    description = models.TextField(blank=True, default="")
     unit = models.CharField(max_length=40, default="Pc")
     warehouse = models.CharField(max_length=150, default="Lavish Warehouse")
     store_id = models.CharField(max_length=150, default="Electro Mart")
     product_type = models.CharField(max_length=40, default="Single")
     price = models.FloatField(default=0.0)
+    unit_cost = models.FloatField(null=True, blank=True)
+    barcode = models.CharField(max_length=120, blank=True, default="")
+    active_status = models.BooleanField(default=True)
     current_stock = models.IntegerField(default=0)
     qty_alert = models.IntegerField(default=15)
     mfg_date = models.CharField(max_length=40, blank=True, default="2025-01-01")
@@ -239,6 +295,9 @@ class Product(models.Model):
 
     class Meta:
         ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "sku"], name="uniq_product_user_sku"),
+        ]
 
 
 class Customer(models.Model):
@@ -267,25 +326,53 @@ class Biller(models.Model):
 
 
 class Supplier(models.Model):
-    code = models.CharField(max_length=40, unique=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="suppliers",
+    )
+    code = models.CharField(max_length=64)
     name = models.CharField(max_length=150)
+    contact_name = models.CharField(max_length=150, blank=True, default="")
     email = models.EmailField(default="supplier@example.com")
     phone = models.CharField(max_length=40, default="+10000000000")
+    address = models.TextField(blank=True, default="")
     country = models.CharField(max_length=80, default="USA")
+    payment_terms = models.CharField(max_length=120, blank=True, default="")
     status = models.CharField(max_length=20, default="Active")
+    created_at = models.DateTimeField(auto_now_add=True, null=True)
 
     class Meta:
         ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "code"], name="uniq_supplier_user_code"),
+        ]
 
 
 class StockTransfer(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="stock_transfers",
+    )
     ref = models.CharField(max_length=40, unique=True)
     from_warehouse = models.CharField(max_length=150)
     to_warehouse = models.CharField(max_length=150)
+    sku = models.CharField(max_length=120, blank=True, default="")
+    product_name = models.CharField(max_length=255, blank=True, default="")
     products_count = models.IntegerField(default=1)
     qty = models.IntegerField(default=1)
+    dispatched_qty = models.IntegerField(default=0)
+    received_qty = models.IntegerField(default=0)
     date = models.CharField(max_length=40, default="Today")
     status = models.CharField(max_length=30, default="Completed")
+    notes = models.TextField(blank=True, default="")
+    dispatched_at = models.DateTimeField(null=True, blank=True)
+    received_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -293,6 +380,13 @@ class StockTransfer(models.Model):
 
 
 class StockAdjustment(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="stock_adjustments",
+    )
     warehouse = models.CharField(max_length=150)
     store = models.CharField(max_length=150)
     product_name = models.CharField(max_length=255)
@@ -414,3 +508,239 @@ class ReferralEvent(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+# ---------------------------------------------------------------------------
+# Multi-Dataset, Multi-Warehouse & Supplier Intelligence Models
+# ---------------------------------------------------------------------------
+
+class WarehouseInventory(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="warehouse_inventories",
+    )
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.CASCADE, related_name="inventory_items")
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="warehouse_stocks")
+    on_hand_stock = models.FloatField(default=0.0)
+    reserved_stock = models.FloatField(default=0.0)
+    damaged_stock = models.FloatField(null=True, blank=True)
+    damaged_excluded_from_on_hand = models.BooleanField(default=True)
+    min_stock_level = models.FloatField(null=True, blank=True)
+    safety_stock = models.FloatField(null=True, blank=True)
+    last_stock_update = models.DateTimeField(auto_now=True)
+    source_dataset = models.ForeignKey(
+        UploadedDataset,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="warehouse_inventory_records",
+    )
+
+    class Meta:
+        ordering = ["-last_stock_update"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "warehouse", "product"], name="uniq_wh_inv_user_wh_prod"),
+        ]
+
+    @property
+    def available_stock(self) -> float:
+        base = float(self.on_hand_stock or 0.0) - float(self.reserved_stock or 0.0)
+        if not self.damaged_excluded_from_on_hand and self.damaged_stock is not None:
+            base -= float(self.damaged_stock)
+        return max(0.0, base)
+
+
+class InventoryMovement(models.Model):
+    MOVEMENT_CHOICES = [
+        ("initial_import", "Initial Import"),
+        ("snapshot_sync", "Snapshot Sync"),
+        ("adjustment", "Manual Adjustment"),
+        ("transfer_out", "Transfer Dispatch"),
+        ("transfer_in", "Transfer Receipt"),
+        ("po_receipt", "PO Receipt"),
+        ("sale", "Sale Deduction"),
+    ]
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="inventory_movements",
+    )
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.CASCADE, related_name="movements")
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="movements")
+    movement_type = models.CharField(max_length=30, choices=MOVEMENT_CHOICES, default="adjustment")
+    quantity_delta = models.FloatField(default=0.0)
+    balance_after = models.FloatField(null=True, blank=True)
+    reference_type = models.CharField(max_length=40, blank=True, default="")
+    reference_id = models.CharField(max_length=120, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
+    occurred_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-occurred_at"]
+        indexes = [
+            models.Index(fields=["user", "warehouse", "product", "-occurred_at"]),
+        ]
+
+
+class InventoryHistoryRecord(models.Model):
+    RECORD_TYPE_CHOICES = [
+        ("snapshot", "Snapshot"),
+        ("movement", "Movement"),
+        ("snapshot_and_movement", "Snapshot & Movement"),
+    ]
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="inventory_history_records",
+    )
+    dataset = models.ForeignKey(UploadedDataset, on_delete=models.CASCADE, related_name="inventory_history_rows")
+    date = models.DateField(db_index=True)
+    product_sku = models.CharField(max_length=120, db_index=True)
+    warehouse_code = models.CharField(max_length=150, blank=True, default="MAIN_WAREHOUSE")
+    record_type = models.CharField(max_length=30, choices=RECORD_TYPE_CHOICES, default="snapshot")
+    opening_stock = models.FloatField(null=True, blank=True)
+    closing_stock = models.FloatField(null=True, blank=True)
+    available_stock = models.FloatField(null=True, blank=True)
+    reserved_stock = models.FloatField(null=True, blank=True)
+    damaged_stock = models.FloatField(null=True, blank=True)
+    stock_adjustment = models.FloatField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-date", "product_sku"]
+        indexes = [
+            models.Index(fields=["user", "product_sku", "warehouse_code", "-date"]),
+        ]
+
+
+class SupplierProduct(models.Model):
+    PLANNING_SOURCE_CHOICES = [
+        ("stated", "Supplier Stated"),
+        ("empirical_p75", "Empirical P75"),
+        ("empirical_median", "Empirical Median"),
+        ("empirical_mean", "Empirical Mean"),
+        ("custom", "Custom Override"),
+    ]
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="supplier_products",
+    )
+    supplier = models.ForeignKey(Supplier, on_delete=models.CASCADE, related_name="supplied_products")
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="supplier_options")
+    unit_cost = models.FloatField(null=True, blank=True)
+    stated_lead_time = models.PositiveIntegerField(null=True, blank=True)
+    minimum_order_quantity = models.PositiveIntegerField(default=1)
+    order_multiple = models.PositiveIntegerField(default=1)
+    currency = models.CharField(max_length=12, default="USD")
+    effective_from = models.DateField(null=True, blank=True)
+    effective_to = models.DateField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    preferred_planning_lead_time = models.PositiveIntegerField(null=True, blank=True)
+    planning_lead_time_source = models.CharField(
+        max_length=30,
+        choices=PLANNING_SOURCE_CHOICES,
+        default="stated",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["supplier__name", "product__sku"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "supplier", "product"], name="uniq_sup_prod_user"),
+        ]
+
+
+class PurchaseOrderRecord(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="purchase_order_records",
+    )
+    dataset = models.ForeignKey(
+        UploadedDataset,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="purchase_order_rows",
+    )
+    purchase_order_id = models.CharField(max_length=120, db_index=True)
+    supplier = models.ForeignKey(
+        Supplier,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="purchase_orders",
+    )
+    supplier_code = models.CharField(max_length=120, db_index=True)
+    product_sku = models.CharField(max_length=120, db_index=True)
+    warehouse_code = models.CharField(max_length=150, blank=True, default="")
+    order_date = models.DateField(null=True, blank=True)
+    promised_delivery_date = models.DateField(null=True, blank=True)
+    actual_delivery_date = models.DateField(null=True, blank=True)
+    ordered_quantity = models.FloatField(default=0.0)
+    received_quantity = models.FloatField(null=True, blank=True)
+    unit_cost = models.FloatField(null=True, blank=True)
+    status = models.CharField(max_length=40, default="open")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-order_date", "purchase_order_id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "purchase_order_id", "supplier_code", "product_sku", "warehouse_code"],
+                name="uniq_po_line_user",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["user", "supplier_code", "status"]),
+            models.Index(fields=["user", "product_sku", "status"]),
+        ]
+
+
+class DeliveryReceipt(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="delivery_receipts",
+    )
+    dataset = models.ForeignKey(
+        UploadedDataset,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="delivery_receipt_rows",
+    )
+    purchase_order = models.ForeignKey(
+        PurchaseOrderRecord,
+        on_delete=models.CASCADE,
+        related_name="receipts",
+    )
+    receipt_reference = models.CharField(max_length=120, blank=True, default="")
+    delivery_date = models.DateField(null=True, blank=True)
+    received_quantity = models.FloatField(default=0.0)
+    notes = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-delivery_date", "-created_at"]
+
+
+class MarketingCampaignRecord(models.Model):
+    """Stored for future Phase 6 use only; never alters current demand forecasting."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="marketing_campaigns",
+    )
+    dataset = models.ForeignKey(UploadedDataset, on_delete=models.CASCADE, related_name="marketing_rows")
+    campaign_id = models.CharField(max_length=120, db_index=True)
+    product_sku = models.CharField(max_length=120, db_index=True)
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    discount = models.FloatField(null=True, blank=True)
+    promotion_type = models.CharField(max_length=120, blank=True, default="")
+
+    class Meta:
+        ordering = ["-start_date", "campaign_id"]

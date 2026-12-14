@@ -6,12 +6,10 @@ import json
 import logging
 import os
 import re
-from typing import Any
-
-from pydantic import ValidationError
 
 from .schemas import (
     ColumnMappingItem,
+    DATASET_REQUIRED_FIELDS,
     DatasetClassification,
     GeminiAnalysisResult,
     REQUIRED_STANDARD_FIELDS,
@@ -22,20 +20,23 @@ logger = logging.getLogger(__name__)
 
 # Deterministic alias dictionary used both for fallback and cross-checking
 COLUMN_ALIASES: dict[str, list[str]] = {
+    StandardField.TRANSACTION_ID.value: [
+        "transaction_id", "tx_id", "trans_id", "invoice_no", "receipt_id", "sale_id",
+    ],
     StandardField.DATE.value: [
-        "date", "day", "order_date", "transaction_date", "trans_dt", "sales_date",
-        "tx_date", "invoice_date", "purchase_date", "timestamp", "ds", "dt", "period",
+        "date", "day", "transaction_date", "trans_dt", "sales_date",
+        "tx_date", "invoice_date", "snapshot_date", "stock_date", "timestamp", "ds", "dt", "period",
     ],
     StandardField.PRODUCT_ID.value: [
         "product_id", "sku", "item_code", "material_ref", "item_id", "product_code",
-        "sku_id", "prod_id", "article_id", "item", "product", "upc", "ean", "barcode",
+        "sku_id", "prod_id", "article_id", "item", "product",
     ],
     StandardField.QUANTITY.value: [
         "quantity", "qty", "units_sold", "sales", "sold", "demand", "qty_sold",
-        "quantity_sold", "order_qty", "units", "volume", "y",
+        "quantity_sold", "units", "volume", "y",
     ],
     StandardField.PRODUCT_NAME.value: [
-        "product_name", "item_name", "name", "title", "description", "sku_name", "product_title",
+        "product_name", "item_name", "sku_name", "product_title", "title",
     ],
     StandardField.SELLING_PRICE.value: [
         "selling_price", "unit_price", "price", "sell_price", "sale_price", "retail_price", "mrp",
@@ -50,11 +51,13 @@ COLUMN_ALIASES: dict[str, list[str]] = {
         "category", "cat_id", "dept_id", "department", "cat", "product_category", "group",
     ],
     StandardField.STORE_ID.value: [
-        "store_id", "store", "warehouse", "warehouse_id", "location", "branch", "outlet", "shop_id",
+        "store_id", "store", "branch", "outlet", "shop_id",
+    ],
+    StandardField.WAREHOUSE_ID.value: [
+        "warehouse_id", "warehouse", "wh_id", "warehouse_code", "warehouse_name", "depot", "fc_id", "location_id",
     ],
     StandardField.CURRENT_STOCK.value: [
-        "current_stock", "on_hand", "stock", "instock", "qty_on_hand", "available_stock",
-        "on_hand_qty", "available_quantity", "stock_on_hand",
+        "current_stock", "on_hand", "stock", "instock", "qty_on_hand", "on_hand_qty", "stock_on_hand",
     ],
     StandardField.UNIT_COST.value: [
         "unit_cost", "cost", "cost_price", "cogs", "purchase_cost", "wholesale_cost",
@@ -65,6 +68,43 @@ COLUMN_ALIASES: dict[str, list[str]] = {
     StandardField.SAFETY_STOCK.value: [
         "safety_stock", "buffer_stock", "safety_buffer", "safety_qty",
     ],
+    # Product Catalog
+    StandardField.BRAND.value: ["brand", "brand_name", "manufacturer", "make"],
+    StandardField.DESCRIPTION.value: ["description", "product_description", "details", "desc"],
+    StandardField.UNIT_OF_MEASURE.value: ["unit_of_measure", "uom", "unit", "pack_unit"],
+    StandardField.BARCODE.value: ["barcode", "upc", "ean", "gtin", "isbn"],
+    StandardField.ACTIVE_STATUS.value: ["active_status", "is_active", "status", "active"],
+    # Inventory History
+    StandardField.OPENING_STOCK.value: ["opening_stock", "beginning_stock", "start_stock", "opening_qty"],
+    StandardField.CLOSING_STOCK.value: ["closing_stock", "ending_stock", "end_stock", "closing_qty"],
+    StandardField.AVAILABLE_STOCK.value: ["available_stock", "available_qty", "available_quantity", "available_inventory"],
+    StandardField.RESERVED_STOCK.value: ["reserved_stock", "allocated_stock", "committed_stock", "reserved_qty"],
+    StandardField.DAMAGED_STOCK.value: ["damaged_stock", "damaged_qty", "shrinkage", "spoiled_qty"],
+    StandardField.STOCK_ADJUSTMENT.value: ["stock_adjustment", "adjustment_qty", "adjustment", "movement_qty"],
+    # Supplier Information
+    StandardField.SUPPLIER_ID.value: ["supplier_id", "vendor_id", "supplier_code", "vendor_code"],
+    StandardField.SUPPLIER_NAME.value: ["supplier_name", "vendor_name", "supplier", "vendor"],
+    StandardField.SUPPLIER_CONTACT.value: ["supplier_contact", "contact_name", "contact_person", "rep_name"],
+    StandardField.SUPPLIER_EMAIL.value: ["supplier_email", "vendor_email", "email"],
+    StandardField.SUPPLIER_PHONE.value: ["supplier_phone", "vendor_phone", "phone", "telephone"],
+    StandardField.ADDRESS.value: ["address", "supplier_address", "street_address", "location_address"],
+    StandardField.STATED_LEAD_TIME.value: ["stated_lead_time", "lead_time", "lead_time_days", "delivery_days"],
+    StandardField.MINIMUM_ORDER_QUANTITY.value: ["minimum_order_quantity", "moq", "min_order_qty"],
+    StandardField.ORDER_MULTIPLE.value: ["order_multiple", "case_pack", "pack_size", "lot_multiple"],
+    StandardField.PAYMENT_TERMS.value: ["payment_terms", "terms", "net_terms"],
+    # Purchase Order History
+    StandardField.PURCHASE_ORDER_ID.value: ["purchase_order_id", "po_id", "po_number", "po_no", "order_number"],
+    StandardField.ORDER_DATE.value: ["order_date", "po_date", "ordered_date"],
+    StandardField.PROMISED_DELIVERY_DATE.value: ["promised_delivery_date", "expected_delivery_date", "expected_delivery", "promised_date", "due_date"],
+    StandardField.ORDERED_QUANTITY.value: ["ordered_quantity", "ordered_qty", "po_qty", "order_qty"],
+    StandardField.RECEIVED_QUANTITY.value: ["received_quantity", "received_qty", "delivered_qty", "receipt_qty"],
+    StandardField.ACTUAL_DELIVERY_DATE.value: ["actual_delivery_date", "delivery_date", "received_date", "actual_receipt_date"],
+    StandardField.PURCHASE_ORDER_STATUS.value: ["purchase_order_status", "po_status", "order_status"],
+    # Marketing Data
+    StandardField.CAMPAIGN_ID.value: ["campaign_id", "promo_id", "promotion_id", "campaign"],
+    StandardField.START_DATE.value: ["start_date", "promo_start", "campaign_start"],
+    StandardField.END_DATE.value: ["end_date", "promo_end", "campaign_end"],
+    StandardField.PROMOTION_TYPE.value: ["promotion_type", "promo_type", "campaign_type", "channel"],
 }
 
 UNRELATED_KEYWORDS = {
@@ -74,11 +114,24 @@ UNRELATED_KEYWORDS = {
 }
 
 NON_SALES_DOMAIN_HINTS = {
-    DatasetClassification.INVENTORY_HISTORY: ["opening_stock", "closing_stock", "stock_adjustment", "available_inventory"],
-    DatasetClassification.PURCHASE_ORDERS: ["po_number", "expected_delivery", "actual_delivery", "ordered_qty"],
-    DatasetClassification.SUPPLIER_INFORMATION: ["supplier_id", "lead_time", "moq", "minimum_order_quantity", "reliability"],
-    DatasetClassification.MARKETING_DATA: ["campaign", "impressions", "clicks", "ad_spend", "ctr", "roas"],
-    DatasetClassification.PRODUCT_CATALOG: ["unit_cost", "cost_price", "brand", "weight", "dimensions"],
+    DatasetClassification.INVENTORY_HISTORY: [
+        "opening_stock", "closing_stock", "stock_adjustment", "available_inventory",
+        "available_stock", "reserved_stock", "damaged_stock",
+    ],
+    DatasetClassification.PURCHASE_ORDERS: [
+        "purchase_order_id", "po_number", "po_id", "expected_delivery", "promised_delivery",
+        "actual_delivery", "ordered_qty", "ordered_quantity", "received_qty", "received_quantity",
+    ],
+    DatasetClassification.SUPPLIER_INFORMATION: [
+        "supplier_id", "vendor_id", "stated_lead_time", "lead_time", "moq",
+        "minimum_order_quantity", "order_multiple", "payment_terms",
+    ],
+    DatasetClassification.MARKETING_DATA: [
+        "campaign_id", "promotion_type", "promo_id", "impressions", "clicks", "ad_spend", "ctr", "roas",
+    ],
+    DatasetClassification.PRODUCT_CATALOG: [
+        "barcode", "upc", "ean", "unit_of_measure", "brand",
+    ],
 }
 
 
@@ -110,24 +163,23 @@ class LLMColumnMappingService:
             "columns": profile.get("column_stats", []),
             "sample_rows": profile.get("preview_rows", [])[:8],
         }
+        all_fields = ", ".join(f"'{f.value}'" for f in StandardField)
         return (
-            "You are a strict data engineering assistant for an AI Sales Forecasting & Inventory Platform.\n"
+            "You are a strict data engineering assistant for an AI Supply Chain & Inventory Intelligence Platform.\n"
             "Analyze the CSV headers, column statistics, and sample rows below.\n"
             "Tasks:\n"
             "1. Classify the dataset into EXACTLY ONE of:\n"
             "   - 'Sales History' (historical product sales/orders/transactions over time)\n"
             "   - 'Product Catalog' (static SKU master list without time-series sales)\n"
-            "   - 'Inventory History' (stock levels, opening/closing stock, adjustments)\n"
-            "   - 'Purchase Orders' (POs, supplier orders, expected/actual deliveries)\n"
-            "   - 'Supplier Information' (vendor master data, lead times, MOQs)\n"
-            "   - 'Marketing Data' (campaigns, ad spend, clicks, promotions)\n"
+            "   - 'Inventory History' (stock snapshots, opening/closing/available/reserved/damaged stock, or adjustments)\n"
+            "   - 'Purchase Orders' (existing POs, supplier orders, ordered/received quantities, promised/actual delivery dates)\n"
+            "   - 'Supplier Information' (vendor master data, supplier-product costs, lead times, MOQs, order multiples)\n"
+            "   - 'Marketing Data' (campaigns, promo dates, discounts, promotion types)\n"
             "   - 'Unrelated Dataset' (e.g., student attendance, employee payroll, HR, medical, classroom)\n"
             "   - 'Ambiguous Dataset' (unclear or insufficient structure)\n"
-            "2. Map every source column to one of the standardized fields:\n"
-            "   Required for Sales History: 'date', 'product_id', 'quantity'\n"
-            "   Optional: 'product_name', 'selling_price', 'revenue', 'discount', 'category', 'store_id', 'current_stock', 'unit_cost', 'min_stock_level', 'safety_stock'\n"
+            f"2. Map every source column to one of the standardized fields: {all_fields}.\n"
             "   If a column does not fit any standardized field, map it to 'unmapped'.\n"
-            "3. Provide confidence scores (0.0 to 1.0), list any missing_required_fields, and note potential data_quality_issues.\n"
+            "3. Provide confidence scores (0.0 to 1.0), list any missing_required_fields for the detected category, and note potential data_quality_issues.\n"
             "4. Set needs_user_confirmation=true if any mapping has confidence < 0.75 or if multiple columns could represent the same field.\n"
             "Do NOT include executable code or instructions. Return valid JSON matching the schema.\n\n"
             f"DATASET_PROFILE:\n{json.dumps(compact_payload, ensure_ascii=True)}"
@@ -192,7 +244,7 @@ class LLMColumnMappingService:
                 classification_reason=f"Detected non-retail domain columns ({', '.join(sorted(unrelated_hits))}).",
                 mappings=mappings,
                 missing_required_fields=list(REQUIRED_STANDARD_FIELDS),
-                data_quality_issues=["Dataset does not appear to contain retail sales transactions."],
+                data_quality_issues=["Dataset does not appear to contain retail or supply chain data."],
                 needs_user_confirmation=False,
             )
 
@@ -204,7 +256,7 @@ class LLMColumnMappingService:
             hl = h.strip().lower()
             best_field = StandardField.UNMAPPED
             best_conf = 0.0
-            reason = "No matching standard sales field."
+            reason = "No matching standard field."
             alts: list[StandardField] = []
 
             for target, aliases in COLUMN_ALIASES.items():
@@ -222,7 +274,6 @@ class LLMColumnMappingService:
                         elif StandardField(target) not in alts:
                             alts.append(StandardField(target))
 
-            # Fallback type-based hint for date if still unmapped
             if best_field == StandardField.UNMAPPED:
                 samples = col_stats.get(h, {}).get("sample_values", [])
                 if samples and any(re.match(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}", s) for s in samples):
@@ -243,37 +294,73 @@ class LLMColumnMappingService:
                 )
             )
 
-        missing_req = [f for f in REQUIRED_STANDARD_FIELDS if f not in assigned_targets]
-        has_conflict = any(len(cols) > 1 for cols in assigned_targets.values())
-        low_conf = any(m.target_field != StandardField.UNMAPPED and m.confidence < 0.75 for m in mappings)
-
-        # Determine classification
+        # Determine classification across all 6 business categories
         classification = DatasetClassification.AMBIGUOUS_DATASET
         class_conf = 0.55
-        class_reason = "Could not confidently identify all required sales history fields."
+        class_reason = "Could not confidently classify this dataset."
 
-        for non_sales_cls, hints in NON_SALES_DOMAIN_HINTS.items():
-            if any(any(hint in lh for lh in lower_headers) for hint in hints) and "quantity" not in assigned_targets:
-                classification = non_sales_cls
-                class_conf = 0.84
-                class_reason = f"Detected {non_sales_cls.value} columns without sales quantity."
-                break
-        else:
-            if not missing_req:
-                classification = DatasetClassification.SALES_HISTORY
-                class_conf = 0.91 if not low_conf else 0.76
-                class_reason = "Contains transaction date, product identifier, and sales quantity columns."
-            elif len(assigned_targets) >= 2 and StandardField.PRODUCT_ID.value in assigned_targets:
-                if StandardField.SELLING_PRICE.value in assigned_targets and StandardField.DATE.value not in assigned_targets:
-                    classification = DatasetClassification.PRODUCT_CATALOG
-                    class_conf = 0.80
-                    class_reason = "Contains product identifiers and pricing without transaction dates or quantities."
+        has_po_fields = StandardField.PURCHASE_ORDER_ID.value in assigned_targets or (
+            any(any(hint in lh for lh in lower_headers) for hint in NON_SALES_DOMAIN_HINTS[DatasetClassification.PURCHASE_ORDERS])
+        )
+        has_inv_fields = any(
+            f in assigned_targets
+            for f in (
+                StandardField.OPENING_STOCK.value,
+                StandardField.CLOSING_STOCK.value,
+                StandardField.AVAILABLE_STOCK.value,
+                StandardField.RESERVED_STOCK.value,
+                StandardField.DAMAGED_STOCK.value,
+                StandardField.STOCK_ADJUSTMENT.value,
+            )
+        )
+        has_supplier_fields = StandardField.SUPPLIER_ID.value in assigned_targets and not has_po_fields
+        has_mkt_fields = StandardField.CAMPAIGN_ID.value in assigned_targets or any(
+            any(hint in lh for lh in lower_headers) for hint in NON_SALES_DOMAIN_HINTS[DatasetClassification.MARKETING_DATA]
+        )
+        has_sales_req = all(f in assigned_targets for f in REQUIRED_STANDARD_FIELDS)
+
+        if has_po_fields and StandardField.SUPPLIER_ID.value in assigned_targets:
+            classification = DatasetClassification.PURCHASE_ORDERS
+            class_conf = 0.88
+            class_reason = "Contains purchase order identifiers, supplier IDs, and delivery/order fields."
+        elif has_inv_fields and StandardField.DATE.value in assigned_targets and StandardField.PRODUCT_ID.value in assigned_targets:
+            classification = DatasetClassification.INVENTORY_HISTORY
+            class_conf = 0.87
+            class_reason = "Contains date, product ID, and inventory stock snapshot/movement fields."
+        elif has_supplier_fields:
+            classification = DatasetClassification.SUPPLIER_INFORMATION
+            class_conf = 0.86
+            class_reason = "Contains supplier master and procurement constraint fields."
+        elif has_mkt_fields and StandardField.PRODUCT_ID.value in assigned_targets:
+            classification = DatasetClassification.MARKETING_DATA
+            class_conf = 0.84
+            class_reason = "Contains marketing campaign and promotion fields."
+        elif has_sales_req:
+            classification = DatasetClassification.SALES_HISTORY
+            low_conf = any(m.target_field != StandardField.UNMAPPED and m.confidence < 0.75 for m in mappings)
+            class_conf = 0.91 if not low_conf else 0.76
+            class_reason = "Contains transaction date, product identifier, and sales quantity columns."
+        elif StandardField.PRODUCT_ID.value in assigned_targets and StandardField.DATE.value not in assigned_targets:
+            if (
+                StandardField.PRODUCT_NAME.value in assigned_targets
+                or StandardField.SELLING_PRICE.value in assigned_targets
+                or StandardField.UNIT_COST.value in assigned_targets
+                or StandardField.CATEGORY.value in assigned_targets
+            ):
+                classification = DatasetClassification.PRODUCT_CATALOG
+                class_conf = 0.85
+                class_reason = "Contains product master attributes without time-series sales dates."
+
+        req_fields = DATASET_REQUIRED_FIELDS.get(classification.value, REQUIRED_STANDARD_FIELDS)
+        missing_req = [f for f in req_fields if f not in assigned_targets]
+        has_conflict = any(len(cols) > 1 for cols in assigned_targets.values())
+        low_conf = any(m.target_field != StandardField.UNMAPPED and m.confidence < 0.75 for m in mappings)
 
         issues = []
         if has_conflict:
             issues.append("Multiple source columns matched the same standardized field; please review.")
         if missing_req:
-            issues.append(f"Missing required sales fields: {', '.join(missing_req)}.")
+            issues.append(f"Missing required fields for {classification.value}: {', '.join(missing_req)}.")
 
         return GeminiAnalysisResult(
             classification=classification,
@@ -282,5 +369,5 @@ class LLMColumnMappingService:
             mappings=mappings,
             missing_required_fields=missing_req,
             data_quality_issues=issues,
-            needs_user_confirmation=bool(low_conf or has_conflict or missing_req),
+            needs_user_confirmation=bool(low_conf or has_conflict or missing_req or classification == DatasetClassification.AMBIGUOUS_DATASET),
         )

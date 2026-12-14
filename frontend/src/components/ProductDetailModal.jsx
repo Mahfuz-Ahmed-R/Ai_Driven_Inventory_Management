@@ -98,7 +98,7 @@ export default function ProductDetailModal({ sku, job, horizon = 28, darkMode, o
               </span>
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-              Category: <strong>{sku.category}</strong> • Store: <strong>{sku.store_id || "MAIN_STORE"}</strong> •{" "}
+              Category: <strong>{sku.category}</strong> • {sku.forecast_payload?.warehouse_id ? <>Warehouse: <strong>{sku.forecast_payload.warehouse_id}</strong></> : <>Store: <strong>{sku.store_id || "MAIN_STORE"}</strong></>} •{" "}
               {realPrice ? `Price: $${Number(sku.price || 0).toFixed(2)}` : "Price: Unavailable"} • Forecast Method: {sku.method}
             </p>
           </div>

@@ -6,8 +6,6 @@ import {
   DollarSign,
   ArrowUpRight,
   ArrowDownRight,
-  Activity,
-  CheckCircle2,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -268,9 +266,9 @@ export default function SalesForecastView({ job, searchQuery, darkMode, onNaviga
         </div>
       </div>
 
-      {/* Main Forecast Trajectory Chart + Backtest Accuracy */}
+      {/* Main Forecast Trajectory Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className={`lg:col-span-9 ${CARD} p-5`}>
+        <div className={`lg:col-span-12 ${CARD} p-5`}>
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h2 className="text-sm font-semibold text-[#1E293B] dark:text-white">
@@ -323,43 +321,6 @@ export default function SalesForecastView({ job, searchQuery, darkMode, onNaviga
             </ResponsiveContainer>
           </div>
         </div>
-
-        {/* Backtest Accuracy & Model Confidence Card */}
-        <div className={`lg:col-span-3 ${CARD} p-5 flex flex-col justify-between space-y-4`}>
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#8B5CF6] dark:text-[#A78BFA] mb-2">
-              <CheckCircle2 className="w-4 h-4" /> Forecast Accuracy
-            </div>
-            <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
-              {backtest.selected_model || "Adaptive Forecaster"}
-            </h3>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-              {backtest.reason || "Evaluated on chronological holdout window."}
-            </p>
-          </div>
-
-          {backtest.evaluated ? (
-            <div className="space-y-2 text-xs">
-              <div className="p-2.5 rounded bg-[#F7F6F2] dark:bg-[#111318] flex justify-between">
-                <span className="text-zinc-500">Eval Window</span>
-                <span className="font-semibold tabular-nums">{backtest.eval_days} days</span>
-              </div>
-              <div className="p-2.5 rounded bg-[#F7F6F2] dark:bg-[#111318] flex justify-between">
-                <span className="text-zinc-500">LightGBM MAE / RMSE</span>
-                <span className="font-semibold tabular-nums">{backtest.lgb_mae} / {backtest.lgb_rmse}</span>
-              </div>
-              <div className="p-2.5 rounded bg-[#F7F6F2] dark:bg-[#111318] flex justify-between">
-                <span className="text-zinc-500">Baseline MAE / RMSE</span>
-                <span className="font-semibold tabular-nums">{backtest.naive_mae} / {backtest.naive_rmse}</span>
-              </div>
-            </div>
-          ) : (
-            <div className="p-3 rounded bg-[#F7F6F2] dark:bg-[#111318] text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-2">
-              <Activity className="w-4 h-4 shrink-0" />
-              <span>Need ≥49 historical days for chronological holdout backtest.</span>
-            </div>
-          )}
-        </div>
       </div>
 
       {/* Product-Level Forecasting Table */}
@@ -375,7 +336,7 @@ export default function SalesForecastView({ job, searchQuery, darkMode, onNaviga
 
         <DataTable
           data={productRows}
-          rowKey="sku"
+          rowKey="id"
           persistKey="sales_forecast_table"
           externalSearch={searchQuery}
           searchPlaceholder="Search product name or SKU..."
@@ -394,7 +355,7 @@ export default function SalesForecastView({ job, searchQuery, darkMode, onNaviga
                 <div>
                   <div className="font-semibold text-zinc-950 dark:text-white">{s.product_name}</div>
                   <div className="text-[11px] text-zinc-500 font-mono">
-                    {s.sku} • {s.category} •{" "}
+                    {s.sku} {s.forecast_payload?.warehouse_id ? `• ${s.forecast_payload.warehouse_id}` : ""} • {s.category} •{" "}
                     <span className={s.trend_pct > 3 ? "text-green-600 dark:text-green-400" : s.trend_pct < -3 ? "text-red-600 dark:text-red-400" : "text-slate-500"}>
                       {s.trend_pct >= 0 ? `+${s.trend_pct}%` : `${s.trend_pct}%`}
                     </span>

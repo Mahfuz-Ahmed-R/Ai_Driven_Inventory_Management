@@ -9,6 +9,8 @@ import SalesForecastView from "./components/SalesForecastView";
 import ProductsView from "./components/ProductsView";
 import InventoryView from "./components/InventoryView";
 import ReplenishmentView from "./components/ReplenishmentView";
+import WarehousesView from "./components/WarehousesView";
+import SuppliersView from "./components/SuppliersView";
 import AnalyticsView from "./components/AnalyticsView";
 import SettingsView from "./components/SettingsView";
 import InventoryReportView from "./components/InventoryReportView";
@@ -55,7 +57,7 @@ const REPORT_PAGES = new Set([
   "product-report",
 ]);
 
-const PEOPLES_PAGES = new Set(["suppliers"]);
+const PEOPLES_PAGES = new Set([]);
 
 const AUTH_FULLSCREEN_TABS = new Set([
   "signin",
@@ -74,7 +76,9 @@ const WORKSPACE_TABS = new Set([
   "sales-forecast",
   "products",
   "inventory",
+  "warehouses",
   "replenishment",
+  "suppliers",
   "analytics",
   "settings",
   "sales-dashboard",
@@ -544,6 +548,14 @@ function AppContent() {
               >
                 <PolicyBenchmarkView job={activeJob} darkMode={darkMode} />
               </FeatureLock>
+            )}
+
+            {activeTab === "warehouses" && (
+              <WarehousesView searchQuery={debouncedSearch} />
+            )}
+
+            {activeTab === "suppliers" && (
+              <SuppliersView searchQuery={debouncedSearch} darkMode={darkMode} />
             )}
 
             {PEOPLES_PAGES.has(activeTab) && (

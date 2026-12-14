@@ -41,7 +41,9 @@ const NAV_GROUPS = [
     items: [
       { id: "products", label: "Products", icon: Package },
       { id: "inventory", label: "Inventory", icon: Boxes },
+      { id: "warehouses", label: "Warehouses", icon: Boxes },
       { id: "replenishment", label: "Replenishment", icon: ShoppingCart },
+      { id: "suppliers", label: "Suppliers", icon: Truck },
     ],
   },
   {

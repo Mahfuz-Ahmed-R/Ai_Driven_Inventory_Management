@@ -183,7 +183,7 @@ export default function InventoryView({ job, searchQuery, darkMode, onNavigate }
       {/* Inventory Table */}
       <DataTable
         data={rows}
-        rowKey="sku"
+        rowKey="id"
         persistKey="inventory_management_table"
         externalSearch={searchQuery}
         searchPlaceholder="Search product or SKU..."
@@ -201,7 +201,9 @@ export default function InventoryView({ job, searchQuery, darkMode, onNavigate }
             render: (s) => (
               <div>
                 <div className="font-semibold text-zinc-950 dark:text-white">{s.product_name}</div>
-                <div className="text-[11px] text-zinc-500 font-mono">{s.sku} • {s.category}</div>
+                <div className="text-[11px] text-zinc-500 font-mono">
+                  {s.sku} {s.forecast_payload?.warehouse_id ? `• ${s.forecast_payload.warehouse_id}` : ""} • {s.category}
+                </div>
               </div>
             ),
           },
