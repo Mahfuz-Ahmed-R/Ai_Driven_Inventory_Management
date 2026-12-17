@@ -1,4 +1,4 @@
-# AI-Driven Inventory Management System (DreamsAI Inventory Twin)
+# AI-Driven Inventory Management System (Inventory Planner)
 
 > **Project Status:** ✅ **Completed & Submitted** (Final Report & Presentation submitted — December 2026, CSE299.14 Group 5, North South University).  
 > Maintained as an open academic reference and reproducible starter repository for future students.
