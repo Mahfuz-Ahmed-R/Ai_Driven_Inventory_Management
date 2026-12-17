@@ -1,7 +1,9 @@
 # AI-Driven Inventory Management System — Project Context
 
-> **Purpose of this file:** This is the single source of truth for any AI assistant
+> **Purpose of this file:** This is the single source of truth for any AI assistant or future student
 > working on this project. Read this FIRST before doing anything.
+>
+> **Project Status:** ✅ **COMPLETED & SUBMITTED (2026-12-17)** — Final Report (`Report/`) and Defense Presentation (`slides/`) have been submitted for **CSE299.14 — Group 5 (North South University)**. This repository is preserved as a complete, reproducible reference for future students.
 
 ---
 
@@ -138,7 +140,13 @@ Three structural limitations affect how model forecasts transition into physical
 
 ---
 
-## 6. Project Roadmap & Status ⬜
+## 6. Project Roadmap & Final Status ✅
+
+### Academic Deliverables (Submitted 2026-12-17):
+- [x] **Final Academic Report:** `Report/Group_05_AIDriven Inventory Management.pdf` & `Report/Group_05_AI_Driven_Inventory_Management.docx`
+- [x] **Final Defense Presentation:** `slides/CSE299.14 _ Group 5 _ Project.pptx`
+- [x] **Reproducible Research Notebook:** `Ai_Driven_Inventory_Management.ipynb` (Sections 1–19)
+- [x] **Full-Stack Web Platform:** `backend/` + `frontend/` (**DreamsAI Inventory Twin**)
 
 ### Faculty Requirements (explicitly requested):
 - [x] Find top products and plot them (Sections 4–6)
@@ -152,7 +160,7 @@ Three structural limitations affect how model forecasts transition into physical
 - [x] **Digital Twin Synthetic Inventory Data Simulation** (Section 18: on-hand stock, lead times, restocks, and stockout tracking)
 - [x] **Decision Policies Benchmark & Evaluation Plan (Slide 06)** (Section 19: EOQ vs. Safety-Stock vs. ML/AI policy benchmark across 6 primary metrics with repeated disruption runs)
 
-### Optional / Future Enhancements:
+### Future Student Extensions (Optional Ideas for Next Cohorts):
 1. [ ] **LightGBM MAE Objective:** Train LightGBM with explicit L1 / MAE objective (`objective='regression_l1'`) or Huber loss to compete directly with Gemini on linear deviance.
 2. [ ] **Merge `sell_prices.csv`:** Add `sell_price`, `price_change_pct`, `price_vs_mean`, and `is_on_sale`.
 3. [ ] **Seasonality Decomposition Plot:** Apply `statsmodels.tsa.seasonal_decompose` or STL for additive/multiplicative component breakdown.
@@ -160,15 +168,21 @@ Three structural limitations affect how model forecasts transition into physical
 5. [ ] **Quantile Regression Intervals:** Generate $p_{10}$ and $p_{90}$ forecast bounds for probabilistic safety stock sizing.
 6. [ ] **Anomaly / Demand Spike Detection:** Flag unexpected demand shocks using rolling z-scores or Isolation Forests.
 
+### Handoff Notes for Future Students:
+- **Zero-Setup Local Web App:** `backend/config/settings.py` defaults to SQLite (`backend/db.sqlite3`) and `InMemoryChannelLayer` when `DATABASE_URL`/`DB_ENGINE` and `REDIS_URL` are unset. Just run `python manage.py migrate` and `python manage.py runserver` (or `daphne -b 0.0.0.0 -p 8000 config.asgi:application`) in `backend/`, and `npm install && npm run dev` in `frontend/`.
+- **Gitignored Large/Secret Files:** `.env`, `*.zip` (including `m5-forecasting-accuracy.zip`), `*.fig`, `backend/db.sqlite3`, `frontend/node_modules/`, and `frontend/dist/` are excluded via `.gitignore`. Download the M5 dataset from Kaggle if re-running `Ai_Driven_Inventory_Management.ipynb`, or use `sample_datasets/` directly in the web app.
+
 ---
 
 ## 7. File Structure
 
 ```
 Ai inventory/
-├── PROJECT_CONTEXT.md                          ← Single source of truth for project status
-├── README.md                                   ← Public repository overview & quickstart
+├── PROJECT_CONTEXT.md                          ← Single source of truth for project status & handoff
+├── README.md                                   ← Public repository overview & student quickstart
 ├── Ai_Driven_Inventory_Management.ipynb        ← Primary Jupyter/Colab notebook (Sections 1–19)
+├── Report/                                     ← Final submitted report (.pdf & .docx)
+├── slides/                                     ← Final defense presentation (.pptx)
 ├── backend/                                    ← Django 5 + DRF + Channels/Daphne ASGI backend
 │   ├── config/                                 ← Settings, ASGI, URLs
 │   ├── forecasting/                            ← Models (34+), REST/ERP/SC/SaaS/Auth views, WS consumers
@@ -213,4 +227,4 @@ TWEEDIE_POWER = 1.1     # LightGBM variance power for zero-inflated demand
 
 ---
 
-*Last updated: 2026-12-14*
+*Last updated: 2026-12-17 (Final submission wrap-up)*
